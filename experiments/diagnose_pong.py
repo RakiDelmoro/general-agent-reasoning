@@ -193,7 +193,7 @@ def summarize_window(arr: np.ndarray, cols: list[str], sl: slice, open_thresh: f
         cur_run = cur_run + 1 if v else 0
         max_run = max(max_run, cur_run)
     # Fraction of frames with d1 small / beta spread stats sampled every 10
-    sp_mask = sub[:, idx["qrb_spread"]] >= 0
+    sp_mask = sub[:, idx["q_rb_spread"]] >= 0
     out = {
         "n_steps": int(len(sub)),
         "action_hist": {str(k): int((a_t == k).sum()) for k in range(4)},
@@ -221,6 +221,8 @@ def summarize_window(arr: np.ndarray, cols: list[str], sl: slice, open_thresh: f
         "q_mem_spread_mean_p50": ([float(sub[sp_mask, idx["q_mem_spread"]].mean()), float(np.median(sub[sp_mask, idx["q_mem_spread"]]))] if sp_mask.any() else None),
         "q_blend_spread_mean_p50": ([float(sub[sp_mask, idx["q_blend_spread"]].mean()), float(np.median(sub[sp_mask, idx["q_blend_spread"]]))] if sp_mask.any() else None),
         "covered_cnt_mean": float(sub[sp_mask, idx["covered_cnt"]].mean()) if sp_mask.any() else None,
+        "train_mean_step_reward": float(sub[:, idx["r_t"]].mean()),
+        "train_total_reward_sum": float(sub[:, idx["r_t"]].sum()),
     }
     return out
 
@@ -291,7 +293,7 @@ def run_probe_stream(cfg: dict, seed: int, schedule: str, n_post_warm: int, devi
         # Window slices in post-warm-up step coordinates: switch is at post-warm-up index t1-2000.
         sw_idx = (t1 - 2000) if t1 is not None else (n_post_warm // 2)
         pre_sl = slice(max(0, sw_idx - 4000), sw_idx)
-        post_sl = slice(sw_idx, min(steps_done, sw_idx + 6000))
+        post_sl = slice(sw_idx, min(steps_done, sw_idx + 4500))
         open_t = float(cfg["referee"]["open_thresh"])
         summary = {
             "tag": tag, "seed": int(seed), "schedule": schedule, "steps_done": int(steps_done),
@@ -308,7 +310,7 @@ def run_probe_stream(cfg: dict, seed: int, schedule: str, n_post_warm: int, devi
             "greedy_end_permA_rets": [r["greedy_return"] for r in eval_rows if r["label"] == "end_permA"],
             "greedy_end_permB_rets": [r["greedy_return"] for r in eval_rows if r["label"] == "end_permB"],
             "window_pre_4k": summarize_window(arr, agent._cols, pre_sl, open_t),
-            "window_post_6k": summarize_window(arr, agent._cols, post_sl, open_t),
+            "window_post_4500": summarize_window(arr, agent._cols, post_sl, open_t),
             "open_thresh": open_t, "close_thresh": float(cfg["referee"]["close_thresh"]),
             "tau_close": float(cfg["policy"]["tau_close"]),
         }
@@ -342,8 +344,12 @@ def main() -> int:
     assert_validation_seeds(seeds)
 
     # 1. Fixed-action references (fast env-only probes).
-    fixed = run_fixed_action_baselines(seeds, 3000)
-    (out_dir / "fixed_action_baselines.json").write_text(json.dumps(fixed, indent=2))
+    fa_path = out_dir / "fixed_action_baselines.json"
+    if fa_path.exists():
+        fixed = json.loads(fa_path.read_text())
+    else:
+        fixed = run_fixed_action_baselines(seeds, 3000)
+        fa_path.write_text(json.dumps(fixed, indent=2))
     log({"event": "fixed_action_done", "n_rows": len(fixed)})
 
     base_cfg = default_config()
@@ -356,13 +362,13 @@ def main() -> int:
     runs_spec = []
     for seed in (101, 102):
         t1 = ValidationABASchedule(seed).t1
-        n_steps = (t1 - 2000) + 6000
+        n_steps = (t1 - 2000) + 4500
         runs_spec.extend([
             (f"default_stat_s{seed}", base_cfg, seed, "stationary", n_steps),
             (f"default_aba_s{seed}", base_cfg, seed, "val_aba", n_steps),
         ])
     t1_101 = ValidationABASchedule(101).t1
-    n_101 = (t1_101 - 2000) + 6000
+    n_101 = (t1_101 - 2000) + 4500
     runs_spec.extend([
         ("g3_stat_s101", g3_cfg, 101, "stationary", n_101),
         ("g3_aba_s101", g3_cfg, 101, "val_aba", n_101),
@@ -372,7 +378,7 @@ def main() -> int:
     summaries = []
     for tag, cfg, seed, sched, n_steps in runs_spec:
         # Hard 28-minute launch guard for new streams (each stream ~3 min).
-        if (time.perf_counter() - t_start) > 28 * 60 - 260:
+        if (time.perf_counter() - t_start) > 29 * 60 - 260:
             log({"event": "skip_remaining_by_hard_cap", "tag": tag})
             continue
         jp = out_dir / f"{tag}.json"
