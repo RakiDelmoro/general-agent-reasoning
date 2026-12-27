@@ -348,7 +348,7 @@ select option { background-color:#111923; color:#e6edf3; }
       <h2>1. Agent training live (ε-greedy + exploration, learning ON)</h2>
       <div id="trainLiveBadge"></div>
     </div>
-    <div style="margin:0 0 8px 0;font-size:12.5px"><span style="color:#ffa657;font-weight:700">Left = Opponent (CPU)</span> &nbsp;|&nbsp; <span style="color:#3fb950;font-weight:800">Right green paddle = ★ OUR AGENT</span></div>
+    <div style="margin:0 0 8px 0;font-size:12.5px"><span style="color:#ffa657;font-weight:700">Far-left paddle (col ~6) = CPU opponent</span> &nbsp;|&nbsp; <span style="color:#3fb950;font-weight:800">Far-right paddle (col ~56, near right wall) = ★ OUR AGENT</span></div>
     <div class="frame-wrap">
       <div class="frame-box">
         <div class="side-lbl side-left">◀ CPU</div>
@@ -369,7 +369,7 @@ select option { background-color:#111923; color:#e6edf3; }
       <h2>2. Greedy evaluation agent (ε=0, bonus=0, zero learning)</h2>
       <div id="evalLiveBadge"></div>
     </div>
-    <div style="margin:0 0 8px 0;font-size:12.5px"><span style="color:#ffa657;font-weight:700">Left = Opponent (CPU)</span> &nbsp;|&nbsp; <span style="color:#3fb950;font-weight:800">Right green paddle = ★ OUR AGENT</span></div>
+    <div style="margin:0 0 8px 0;font-size:12.5px"><span style="color:#ffa657;font-weight:700">Far-left paddle (col ~6) = CPU opponent</span> &nbsp;|&nbsp; <span style="color:#3fb950;font-weight:800">Far-right paddle (col ~56, near right wall) = ★ OUR AGENT</span></div>
     <div class="frame-wrap">
       <div class="frame-box">
         <div class="side-lbl side-left">◀ CPU</div>
