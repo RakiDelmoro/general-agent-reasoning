@@ -6,6 +6,7 @@ All human-readable research records live here so code directories stay code-only
 |---|---|---|
 | [`architecture.md`](architecture.md) | Exact GAR-1 equations, tensor shapes, defaults, and switch semantics (1-to-1 with `gar/core/`) | Update only when code truthfully implements it; never silently change given equations |
 | [`decisions.md`](decisions.md) | Numbered decision log (D-001…): context, decision, rationale, consequences, and verification evidence | Append new decisions or mark superseded; do not rewrite history |
+| `proposals/` | Preserved cross-cutting findings and future research proposals outside default GAR-1 (e.g. [`proposals/mfec_findings_and_future_research.md`](proposals/mfec_findings_and_future_research.md)) | Explicitly marked as proposals/variants; never enable in default GAR-1 without researcher approval and off-by-default switches |
 | [`protocols/protocol_gar1_pixels_v1.md`](protocols/protocol_gar1_pixels_v1.md) | Pre-registered hypotheses H1–H5, budgets, seeds, baselines, and kill rules | Frozen once experiments on a version start; revisions require researcher approval + new versioned file |
 | [`experiments/README.md`](experiments/README.md) | Registry of all phase experiments, commit/config hashes, budgets, and links to reports | Append per completed phase gate |
 | `experiments/phase-<name>/` | One self-contained folder per phase: `report.md` plus small plots and summary CSVs from logged data | Raw logs/checkpoints stay in `results/`; never commit `*.pt` or `*.npz` |

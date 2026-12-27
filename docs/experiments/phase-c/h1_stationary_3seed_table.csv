@@ -1,0 +1,17 @@
+arm,budget_target_raw_frames,n_seeds,mean,std_ddof1,min,max,seed0_mean,seed1_mean,seed2_mean,frozen_config_file,warmup_protocol
+GAR1_frozen,25000,3,-20.6667,0.5774,-21.0,-20.0,-20.0,-21.0,-21.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+GAR1_frozen,50000,3,-20.3333,0.5774,-21.0,-20.0,-20.0,-20.0,-21.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+GAR1_frozen,100000,3,-21.0,0.0,-21.0,-21.0,-21.0,-21.0,-21.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+GAR1_frozen,250000,3,-21.0,0.0,-21.0,-21.0,-21.0,-21.0,-21.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Pure_RuleBook_RLS,25000,3,-21.0,0.0,-21.0,-21.0,-21.0,-21.0,-21.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Pure_RuleBook_RLS,50000,3,-21.0,0.0,-21.0,-21.0,-21.0,-21.0,-21.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Pure_RuleBook_RLS,100000,3,-21.0,0.0,-21.0,-21.0,-21.0,-21.0,-21.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Pure_RuleBook_RLS,250000,3,-20.6667,0.5774,-21.0,-20.0,-21.0,-21.0,-20.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+MFEC,25000,3,-18.0667,0.7572,-18.6,-17.2,-17.2,-18.4,-18.6,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+MFEC,50000,3,-18.2667,2.2121,-20.6,-16.2,-16.2,-18.0,-20.6,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+MFEC,100000,3,-19.2667,0.6429,-20.0,-18.8,-18.8,-19.0,-20.0,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+MFEC,250000,3,-18.0667,2.1572,-19.6,-15.6,-15.6,-19.0,-19.6,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Random,25000,3,-20.4,0.0,-20.4,-20.4,-20.4,-20.4,-20.4,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Random,50000,3,-20.4,0.0,-20.4,-20.4,-20.4,-20.4,-20.4,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Random,100000,3,-20.4,0.0,-20.4,-20.4,-20.4,-20.4,-20.4,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
+Random,250000,3,-20.4,0.0,-20.4,-20.4,-20.4,-20.4,-20.4,configs/gar1_v1_frozen.yaml (sha256 8353b4c5...),post-warm-up live raw frames after shared 2000-transition warm-up
