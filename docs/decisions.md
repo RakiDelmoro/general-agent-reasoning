@@ -149,6 +149,7 @@ Format: each decision records **Context → Decision → Rationale / tradeoff �
   - **After the run:** mechanical rule selected `g3` (`9.51 / 1.4 / 0.0302`, SHA-256 `8353b4c5…`) and emitted `SUPPORTED_ON_VALIDATION`. Inspection showed Surprise ON's `b_gain` was `0.0` on both paired seeds (`n_paired_seeds=2`, deltas `[0,1]`, third seed unlaunched under cap), 0% Surprise activity in `[-500,+500]` around Switch 1 for all runs, and pre-switch returns at `-21` floor.
   - Kept `configs/gar1_v1_frozen.yaml` **byte-identical** (never edit frozen configs or selection rules post hoc). Reported BOTH the literal mechanical label and the substantive negative H2 interpretation prominently at the top of `docs/experiments/phase-b/report.md`, leaving Phase C go/no-go to researcher.
 - **Verification:** Frozen SHA verified twice after run and plotting (`8353b4c5…`); default YAML SHA unchanged (`23604cee…`); strict `load_config` round-trip asserted; plots generated solely from logged `.npz` and run JSONs via `experiments/plot_phase_b.py`.
+
 ## Future proposals (NOT enabled in default GAR-1)
 
 Ideas below are **not implemented as defaults**; they are recorded only as candidates requiring explicit researcher approval before any experiment:
