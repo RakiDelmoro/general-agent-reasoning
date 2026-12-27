@@ -313,6 +313,10 @@ a { color:var(--accent); text-decoration:none; }
 .b-warn { background:rgba(210,153,34,0.18); color:var(--warn); }
 .b-muted { background:rgba(154,167,180,0.12); color:var(--muted); }
 .pixel-frame { width:256px; height:256px; image-rendering:pixelated; border-radius:6px; background:#000; border:1px solid var(--border); display:block; }
+.frame-box { display:flex; align-items:stretch; gap:6px; flex:none; width:300px; }
+.side-lbl { writing-mode:vertical-rl; text-orientation:mixed; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; letter-spacing:0.5px; border-radius:4px; width:18px; flex:none; }
+.side-left { background:rgba(255,166,87,0.16); color:#ffa657; border:1px solid rgba(255,166,87,0.45); }
+.side-right { background:rgba(63,185,80,0.25); color:#3fb950; border:1.5px solid #3fb950; }
 .frame-wrap { display:flex; gap:18px; align-items:flex-start; flex-wrap:wrap; }
 .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; margin-top:10px; }
 .kv div { background:#111923; border:1px solid #222d39; padding:7px 9px; border-radius:6px; }
@@ -344,9 +348,14 @@ select option { background-color:#111923; color:#e6edf3; }
       <h2>1. Agent training live (ε-greedy + exploration, learning ON)</h2>
       <div id="trainLiveBadge"></div>
     </div>
+    <div style="margin:0 0 8px 0;font-size:12.5px"><span style="color:#ffa657;font-weight:700">Left = Opponent (CPU)</span> &nbsp;|&nbsp; <span style="color:#3fb950;font-weight:800">Right green paddle = ★ OUR AGENT</span></div>
     <div class="frame-wrap">
-      <img id="trainImg" class="pixel-frame" alt="Latest real observed training frame">
-      <div style="flex:1;min-width:230px">
+      <div class="frame-box">
+        <div class="side-lbl side-left">◀ CPU</div>
+        <img id="trainImg" class="pixel-frame" alt="Latest real observed training frame">
+        <div class="side-lbl side-right">★ OURS ▶</div>
+      </div>
+      <div style="flex:1;min-width:210px">
         <div class="big" id="trainAct">—</div>
         <div class="muted" id="trainRegime">—</div>
         <div class="kv" id="trainKV"></div>
@@ -360,9 +369,14 @@ select option { background-color:#111923; color:#e6edf3; }
       <h2>2. Greedy evaluation agent (ε=0, bonus=0, zero learning)</h2>
       <div id="evalLiveBadge"></div>
     </div>
+    <div style="margin:0 0 8px 0;font-size:12.5px"><span style="color:#ffa657;font-weight:700">Left = Opponent (CPU)</span> &nbsp;|&nbsp; <span style="color:#3fb950;font-weight:800">Right green paddle = ★ OUR AGENT</span></div>
     <div class="frame-wrap">
-      <img id="evalImg" class="pixel-frame" alt="Latest real observed greedy-eval frame" style="opacity:0.85">
-      <div style="flex:1;min-width:230px">
+      <div class="frame-box">
+        <div class="side-lbl side-left">◀ CPU</div>
+        <img id="evalImg" class="pixel-frame" alt="Latest real observed greedy-eval frame" style="opacity:0.85">
+        <div class="side-lbl side-right">★ OURS ▶</div>
+      </div>
+      <div style="flex:1;min-width:210px">
         <div class="muted" id="evalStatusNote">No evaluation running yet.</div>
         <div class="kv" id="evalKV"></div>
       </div>
