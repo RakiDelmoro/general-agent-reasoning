@@ -1,0 +1,9 @@
+arm,schedule,budget_post_warmup_raw_frames,n_seeds,mean_greedy_return,std,min,max,reward_mode,config_sha256,git_commit
+GAR1_frozen,aba_switch,25000,2,-20.5,0.5,-21.0,-20.0,raw ALE reward,8353b4c5,7168f86
+GAR1_frozen,aba_switch,50000,2,-20.0,0.0,-20.0,-20.0,raw ALE reward,8353b4c5,7168f86
+GAR1_frozen,aba_switch,100000,2,-20.5,0.5,-21.0,-20.0,raw ALE reward,8353b4c5,7168f86
+GAR1_frozen,aba_switch,250000,2,-20.5,0.5,-21.0,-20.0,raw ALE reward,8353b4c5,7168f86
+no_surprise_no_consol,aba_switch,25000,2,-20.5,0.5,-21.0,-20.0,raw ALE reward,8353b4c5,7168f86
+no_surprise_no_consol,aba_switch,50000,2,-21.0,0.0,-21.0,-21.0,raw ALE reward,8353b4c5,7168f86
+no_surprise_no_consol,aba_switch,100000,2,-21.0,0.0,-21.0,-21.0,raw ALE reward,8353b4c5,7168f86
+no_surprise_no_consol,aba_switch,250000,2,-20.0,1.0,-21.0,-19.0,raw ALE reward,8353b4c5,7168f86

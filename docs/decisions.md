@@ -177,6 +177,16 @@ Format: each decision records **Context → Decision → Rationale / tradeoff �
   4. Do **not** edit `gar/core/` or `configs/gar1_default.yaml` / `gar1_v1_frozen.yaml` to imitate MFEC. Future diagnostic runs proposed (P0 offline checkpoint Q/action trace with zero new env frames; P1 pre-registered `Pure_Scrapbook` baseline on stationary seeds 0–2; any MC/n-step variant strictly behind default-OFF variant config) are gated on explicit researcher approval.
 - **Verification:** Frozen config SHA-256 verified `8353b4c582b042088703ea63fe042bf191e5f134f9182365c55247a3fa897d3d`; `git diff` of `gar/core` + frozen config across run commits `039c8de2`, `5075624e`, `84f942f8` empty; lens SHA uniqueness count = 1 per seed across GAR1/PureRB/MFEC asserted from `summary.json`.
 
+## D-021 — Phase C core completion, H2 non-support, and Phase C gate stop (2026-12-27)
+
+- **Context:** Following the researcher-approved focus cutover, the focus queue finished with `finished_reason = all_focus_cells_completed` (12/12 cells, 160.4 min) and zero leftover training or worker processes.
+- **Results (test seeds only, frozen config `8353b4c5`, shared 2,000-decision warm-up, budgets counted in post-warm-up raw frames):**
+  - **H1 stationary (n=3 seeds `{0,1,2}`):** `MFEC` beats `GAR1_frozen` at every budget; `GAR1_frozen` scores `-21.00 ± 0.00` (0 points in 30/30 games) at 100k and 250k, below `Random` (`-20.40`) and tied with `Pure_RuleBook_RLS` (`-21.00` at 100k). **H1 Falsified; kill rule active.**
+  - **H2 `aba_switch` (n=2 seeds `{0,1}`):** `GAR1_frozen` vs `no_surprise_no_consol` greedy returns overlap at the 0–1 point floor (`-20.50` vs `-21.00` at 100k in regime B; `-20.50` vs `-20.00` at 250k in restored A). Stationary Surprise time is low (`0.23–0.91%`) and `aba_switch` Surprise time is `0.09–0.13%` (2–3 openings), but Surprise plasticity shows no benefit. **H2 Not Supported** under pre-registered kill rule; thresholds not tuned on test seeds.
+  - Frozen lenses verified bit-identical across feature arms per seed and unchanged after freeze; `git_dirty_at_start=False` on all 17 runs. One ~1-minute aborted pre-launch run was archived with `INVALID_REASON.txt` and excluded (never deleted).
+- **Decision:** Stop at Phase C gate. Keep Phases D (Maze), E (Mario), and optional ablations blocked. Do not start `Pure_Scrapbook` (P1) or checkpoint trace diagnostics (P0) automatically; both remain proposed in `docs/proposals/mfec_findings_and_future_research.md` awaiting explicit researcher go-ahead. Full report: `docs/experiments/phase-c/phase_c_pong_results.md`.
+- **Git provenance note:** per researcher instruction, 24 local unpushed commits were re-attributed to `Raki Delmoro <rakidelmoro@hotmail.com>` and pushed (`7520498..7168f86`); commit hashes changed while file trees stayed byte-identical. Old pre-push hashes remain in `run_meta.json` of already-running cells and are documented as equivalent trees.
+
 ## Future proposals (NOT enabled in default GAR-1)
 
 Ideas below are **not implemented as defaults**; they are recorded only as candidates requiring explicit researcher approval before any experiment:
