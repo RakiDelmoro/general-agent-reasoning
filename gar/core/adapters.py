@@ -7,7 +7,10 @@ import torch
 
 @torch.no_grad()
 def rgb_to_gray(rgb: np.ndarray | torch.Tensor, device: str | torch.device = "cuda") -> torch.Tensor:
-    t = torch.as_tensor(np.asarray(rgb) if not isinstance(rgb, torch.Tensor) else rgb, device=device)
+    arr = rgb if isinstance(rgb, torch.Tensor) else np.asarray(rgb)
+    if isinstance(arr, np.ndarray) and not arr.flags.writeable:
+        arr = arr.copy()
+    t = torch.as_tensor(arr, device=device)
     if t.dtype != torch.float32:
         t = t.float()
     r, g, b = t[..., 0], t[..., 1], t[..., 2]

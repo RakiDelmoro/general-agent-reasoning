@@ -4,6 +4,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 export PATH="$HOME/.local/bin:$PATH"
+# Optional native filesystem location for venvs (e.g. when repo lives on WSL 9p mount).
+# Symlinks .venv, .venv-gym, .venv-mario in repo root keep standard paths valid.
+VENV_HOME="${GAR_VENV_HOME:-$ROOT}"
+if [[ "$VENV_HOME" != "$ROOT" ]]; then
+  mkdir -p "$VENV_HOME"
+  [[ -L "$ROOT/.venv" || ! -e "$ROOT/.venv" ]] && ln -sfn "$VENV_HOME/.venv" "$ROOT/.venv"
+  [[ -L "$ROOT/.venv-gym" || ! -e "$ROOT/.venv-gym" ]] && ln -sfn "$VENV_HOME/.venv-gym" "$ROOT/.venv-gym"
+  [[ -L "$ROOT/.venv-mario" || ! -e "$ROOT/.venv-mario" ]] && ln -sfn "$VENV_HOME/.venv-mario" "$ROOT/.venv-mario"
+fi
 
 PYTHON_BIN="${PYTHON_BIN:-}"
 if [[ -z "$PYTHON_BIN" ]]; then

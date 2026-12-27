@@ -85,22 +85,3 @@ def validate_config(cfg: Mapping[str, Any]) -> None:
         raise ValueError("memory.max_notes must be in [1, 20000]")
 
 
-def resolve_env_defaults(cfg: dict[str, Any], env_name: str | None = None, schedule: str | None = None,
-                         frame_skip: int | None = None) -> dict[str, Any]:
-    out = copy.deepcopy(cfg)
-    if env_name is not None:
-        out["env"]["name"] = env_name
-    name = out["env"]["name"].lower()
-    if frame_skip is not None:
-        out["env"]["frame_skip"] = int(frame_skip)
-    elif name in ("pong", "mario"):
-        out["env"]["frame_skip"] = 4
-    elif name == "maze":
-        out["env"]["frame_skip"] = 1
-    else:
-        raise ValueError(f"Unknown env.name: {out['env']['name']!r}")
-    if schedule is not None:
-        out["env"]["schedule"] = schedule
-    if out["env"]["schedule"] not in ("stationary", "aba_switch"):
-        raise ValueError(f"Unknown schedule: {out['env']['schedule']}")
-    return out

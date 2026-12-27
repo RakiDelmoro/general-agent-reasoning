@@ -43,7 +43,7 @@ flowchart LR
 - `ARCHITECTURE.md` — exact GAR-1 equations, shapes, defaults, and switches (kept in sync with `gar/core/`).
 - `protocol_gar1_pixels_v1.md` — pre-registered hypotheses H1–H5, budgets, baselines, and kill rules.
 - `gar/core/` — environment-agnostic GAR-1 implementation.
-- `envs/` — isolated worker subprocesses, pipe protocol, wrappers, and switch machinery.
+- `envs/` — isolated worker subprocesses, localhost TCP length-prefixed protocol (each worker runs under its own venv interpreter), wrappers, and switch machinery.
 - `baselines/` — MFEC, CleanKNN_HC, Random, and fixed-prior baselines.
 - `exp/` — single-run runner with resume, sequential matrix runner, calibration, and dashboard.
 - `tests/` — unit, firewall, evaluation-purity, and worker lifecycle tests.
