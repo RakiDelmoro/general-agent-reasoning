@@ -139,6 +139,16 @@ Format: each decision records **Context → Decision → Rationale / tradeoff �
   - `gar/core/` keeps its name because `GAR` is the project and architecture's proper name (General Agent Reasoning), not a truncated word.
 - **Rationale:** Self-explanatory paths for readers and IDE navigation; all imports, `-m` invocations, tests, setup scripts, and docs updated together.
 
+## D-018 — Phase B pre-declared validation calibration; report mechanical label and substantive caveat together
+
+- **Status:** Active (Phase B complete and stopped at gate).
+- **Context:** Phase B needed to select `open_thresh`/`close_thresh`/`tau_close` on validation seeds `[101,102,103]` within ~60 minutes. Draft `calibrate.py` had picked lowest stationary Surprise rate without testing post-switch recovery and had budget math exceeding 60 minutes. Protocol test Switch 1 (`t1 ∈ [15000,20000]` total decision steps) would cost ~3.5 min of pre-switch stepping per fresh run, making 12 paired 3-seed A→B runs impossible inside 60 minutes.
+- **Decision:**
+  - Used Section 1 Rule 7's explicit allowance of "validation switch schedules only": committed `docs/experiments/phase-b/pre_declaration.md` plus rewritten `experiments/calibrate.py` and unit tests in commit `2b2b3b8` **before** any Phase B run. Pre-declaration SHA-256 (`6ff0e917…`) and script SHA-256 are recorded in run outputs. Hard wall cap 56 min (94% launch cutoff for new Stage 3 cells, unlaunched cells logged in `pending_cells`). Test seeds `[0..4]` refused in code.
+  - Stage 3 OFF twin toggles only `use_surprise_plasticity` (and `use_chapter_tags=False`, already default), keeping consolidation and `tau_close` fixed; evaluates both `permA` and `permB` greedy returns before and after Switch 1.
+  - **After the run:** mechanical rule selected `g3` (`9.51 / 1.4 / 0.0302`, SHA-256 `8353b4c5…`) and emitted `SUPPORTED_ON_VALIDATION`. Inspection showed Surprise ON's `b_gain` was `0.0` on both paired seeds (`n_paired_seeds=2`, deltas `[0,1]`, third seed unlaunched under cap), 0% Surprise activity in `[-500,+500]` around Switch 1 for all runs, and pre-switch returns at `-21` floor.
+  - Kept `configs/gar1_v1_frozen.yaml` **byte-identical** (never edit frozen configs or selection rules post hoc). Reported BOTH the literal mechanical label and the substantive negative H2 interpretation prominently at the top of `docs/experiments/phase-b/report.md`, leaving Phase C go/no-go to researcher.
+- **Verification:** Frozen SHA verified twice after run and plotting (`8353b4c5…`); default YAML SHA unchanged (`23604cee…`); strict `load_config` round-trip asserted; plots generated solely from logged `.npz` and run JSONs via `experiments/plot_phase_b.py`.
 ## Future proposals (NOT enabled in default GAR-1)
 
 Ideas below are **not implemented as defaults**; they are recorded only as candidates requiring explicit researcher approval before any experiment:
