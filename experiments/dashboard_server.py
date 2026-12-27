@@ -28,21 +28,19 @@ ACTION_NAMES = {
 def _read_csv(path: Path, max_bytes_tail: int | None = None) -> list[dict]:
     if not path.exists():
         return []
-    if max_bytes_tail is None:
+    size = path.stat().st_size
+    if max_bytes_tail is None or size <= max_bytes_tail:
         with path.open("r", encoding="utf-8", newline="") as f:
             return list(csv.DictReader(f))
-    size = path.stat().st_size
     with path.open("rb") as f:
-        if size > max_bytes_tail:
-            f.seek(size - max_bytes_tail)
-            f.readline()  # drop partial line
+        f.seek(size - max_bytes_tail)
+        f.readline()  # drop partial line
         raw = f.read().decode("utf-8", errors="replace")
     lines = raw.splitlines()
     if not lines:
         return []
-    # Read header separately so field names are always correct.
     with path.open("r", encoding="utf-8") as fh:
-        header = fh.readline().strip().split(",")
+        header = next(csv.reader([fh.readline()]))
     out = []
     for ln in lines:
         parts = next(csv.reader([ln]))

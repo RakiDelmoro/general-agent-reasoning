@@ -56,6 +56,11 @@ def _write_fixture_run(root: Path) -> Path:
         for ep in range(5):
             w.writerow({"budget_target_raw_frames": 25000, "budget_raw_frames": 25004, "decision_step": 6250,
                         "eval_ep_idx": ep, "eval_perm_id": 0, "greedy_return": -21.0 + (1 if ep == 0 else 0)})
+    with (rd / "episodes.csv").open("w", newline="") as f:
+        ew = csv.DictWriter(f, fieldnames=["episode_idx", "agent_return", "raw_frames"])
+        ew.writeheader()
+        for e in range(25):
+            ew.writerow({"episode_idx": e, "agent_return": -21.0 + (e % 2), "raw_frames": 3000 + e * 4})
     (rd / "metrics_steps.jsonl").write_text("\n".join(json.dumps({"post_warmup_raw_frames": i * 100, "s_fast": 0.5, "mode": 0}) for i in range(20)) + "\n")
     (rd / "switch_log.csv").write_text("total_decision_step,post_warmup_raw_frames,perm_id,perm,reason\n2000,0,0,[0, 1, 2, 3],initial_or_resume\n")
     matrix = {
@@ -89,6 +94,8 @@ def test_dashboard_http_server_reads_only_files_and_blocks_traversal(tmp_path: P
         assert payload["selected"]["budgets"][0]["n_episodes"] == 5
         assert abs(payload["selected"]["budgets"][0]["mean"] - (-20.8)) < 1e-6
         assert payload["lens_check"]["all_consistent"] is True
+        assert len(payload["selected"]["train_eps"]) == 25
+        assert payload["selected"]["train_eps"][0][0] == 0
         # PNG serving works
         with urllib.request.urlopen(base + f"/file/{rd.name}/live/train_frame.png", timeout=5) as r:
             assert r.status == 200 and r.headers.get("Content-Type") == "image/png"
