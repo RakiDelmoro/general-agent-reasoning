@@ -67,7 +67,7 @@ python -m exp.run_train --env pong --arm GAR1 --schedule stationary --seed 0 --b
 
 ## Research phase status
 
-- **Phase A** — scaffold, workers, exact GAR-1, baselines, unit tests, smoke benchmarks: **see `reports/phase_a_report.md`**.
+- **Phase A** — scaffold, workers, exact GAR-1, baselines, unit tests (27 passed, 0 skipped, Mario included), and smoke benchmarks on Pong, Maze, and Mario: **complete — gate passed; see [`reports/phase_a_report.md`](reports/phase_a_report.md)**. Repository is stopped at the Phase A gate awaiting researcher approval.
 - Phase B (validation-only calibration and freeze) — pending gate approval.
 - Phases C–E (Pong main comparisons, Maze ablations/H3, Mario stress test) — not started; this repository does not auto-proceed past phase gates without explicit instruction.
 
