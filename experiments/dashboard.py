@@ -176,7 +176,14 @@ def main() -> int:
     p.add_argument("--results-root", default=str(REPO_ROOT / "results"))
     p.add_argument("--out", default=str(REPO_ROOT / "results" / "dashboard.html"))
     p.add_argument("--watch-seconds", type=float, default=0.0, help="0 = render once and exit")
+    p.add_argument("--serve", action="store_true", help="Run live HTTP dashboard server (reads results/ only)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
     args = p.parse_args()
+    if args.serve:
+        from experiments.dashboard_server import serve_dashboard
+        serve_dashboard(Path(args.results_root), host=args.host, port=args.port)
+        return 0
     out = render_dashboard(Path(args.results_root), Path(args.out))
     print(out)
     if args.watch_seconds > 0:

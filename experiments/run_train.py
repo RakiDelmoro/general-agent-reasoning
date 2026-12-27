@@ -229,11 +229,38 @@ def _apply_switch_perm(client: WorkerClient, perm: list[int]) -> None:
     client.set_perm(list(perm))
 
 
+ACTION_NAMES = {
+    "pong": {0: "NOOP", 1: "FIRE", 2: "UP", 3: "DOWN"},
+    "maze": {0: "LEFT", 1: "RIGHT", 2: "FORWARD"},
+}
+
+
+def _atomic_write_png(path: Path, rgb: np.ndarray) -> None:
+    from PIL import Image
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".png.tmp")
+    # Pure observed RGB pixels only — labels/overlays are drawn in HTML, never on the pixels.
+    Image.fromarray(np.asarray(rgb, dtype=np.uint8)).save(tmp, format="PNG")
+    os.replace(tmp, path)
+
+
+def _atomic_write_json(path: Path, obj: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(obj), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def run_greedy_eval(agent, env_name: str, env_cfg: dict[str, Any], eval_envs: list[WorkerClient | None],
                     eval_episodes: int, budget_target: int, decision_step: int, live_raw_frames: int,
                     max_eval_raw_frames_per_ep: int = 100000,
-                    frames_dir: Path | None = None) -> tuple[list[dict[str, Any]], list[WorkerClient]]:
+                    frames_dir: Path | None = None,
+                    live_dir: Path | None = None,
+                    meta_info: dict[str, Any] | None = None,
+                    eval_perm: list[int] | None = None,
+                    eval_perm_id: int = 0) -> tuple[list[dict[str, Any]], list[WorkerClient]]:
     rows: list[dict[str, Any]] = []
+    last_live_write = 0.0
     # One deep-copied snapshot per checkpoint; short-term traces reset between episodes.
     snap = agent.snapshot_for_eval()
     snap.eval_mode(True)
@@ -243,6 +270,8 @@ def run_greedy_eval(agent, env_name: str, env_cfg: dict[str, Any], eval_envs: li
         if eval_envs[ep_idx] is None:
             eval_envs[ep_idx] = WorkerClient(env_name, config=env_cfg, timeout=120.0)
         ev = eval_envs[ep_idx]
+        if eval_perm is not None:
+            ev.set_perm(list(eval_perm))
         eval_seed = 7000 + ep_idx
         r = ev.reset(seed=eval_seed)
         ap = r["agent"]
@@ -254,6 +283,7 @@ def run_greedy_eval(agent, env_name: str, env_cfg: dict[str, Any], eval_envs: li
         last_sc = r["scorer"]
         while ep_raw < max_eval_raw_frames_per_ep:
             a = snap.act(obs)
+            last_a = int(a)
             s = ev.step(a)
             ap, last_sc = s["agent"], s["scorer"]
             r_step = float(ap["reward"])
@@ -263,6 +293,19 @@ def run_greedy_eval(agent, env_name: str, env_cfg: dict[str, Any], eval_envs: li
             ep_raw += int(last_sc.get("raw_frames_advanced", 1))
             ep_dec += 1
             obs = ap["rgb"]
+            now_t = time.perf_counter()
+            if live_dir is not None and ((now_t - last_live_write) >= 0.6 or term_b or trunc_b):
+                last_live_write = now_t
+                _atomic_write_png(live_dir / "eval_frame.png", obs)
+                _atomic_write_json(live_dir / "eval_status.json", {
+                    "updated_at": now_t, "mode_label": "greedy_eval", "ep_idx": int(ep_idx),
+                    "eval_seed": int(eval_seed), "budget_target_raw_frames": int(budget_target),
+                    "eval_ep_return_so_far": float(ep_return), "eval_ep_decisions_so_far": int(ep_dec),
+                    "eval_ep_raw_frames_so_far": int(ep_raw), "last_action": int(last_a),
+                    "completed_episode_returns": [float(x["greedy_return"]) for x in rows],
+                    "eval_perm_id": int(eval_perm_id),
+                    **(meta_info or {}),
+                })
             if term_b or trunc_b:
                 break
         snap.end_episode()
@@ -279,6 +322,7 @@ def run_greedy_eval(agent, env_name: str, env_cfg: dict[str, Any], eval_envs: li
             "decision_step": int(decision_step),
             "eval_ep_idx": ep_idx,
             "eval_seed": eval_seed,
+            "eval_perm_id": int(eval_perm_id),
             "greedy_return": float(ep_return),
             "eval_raw_frames": ep_raw,
             "eval_decision_steps": ep_dec,
@@ -365,6 +409,7 @@ def run_single(
         else:
             rs = {}
 
+        live_dir = run_dir / "live"
         if is_gar or arm in FEATURE_BASELINE_ARMS:
             if not rs:
                 agent.run_shared_warmup(warm_records)
@@ -411,7 +456,7 @@ def run_single(
 
         eval_fields = [
             "budget_target_raw_frames", "budget_raw_frames", "target_raw_frames", "decision_step",
-            "eval_ep_idx", "eval_seed", "greedy_return", "eval_raw_frames", "eval_decision_steps",
+            "eval_ep_idx", "eval_seed", "eval_perm_id", "greedy_return", "eval_raw_frames", "eval_decision_steps",
             "terminated", "truncated", "scorer_episode_return_raw", "game_score", "x_pos",
             "progress_max", "flag_get", "death", "goal_reached",
         ]
@@ -459,6 +504,30 @@ def run_single(
         last_ckpt_step = post_warmup_decisions
         last_tel: dict[str, Any] = {}
         ep_mode_sum = 0
+        last_live_write = 0.0
+        recent_actions: list[int] = []
+        recent_rewards: list[float] = []
+        last_a, last_r = -1, 0.0
+
+        def write_live_status() -> None:
+            _atomic_write_png(live_dir / "train_frame.png", obs)
+            _atomic_write_json(live_dir / "status.json", {
+                "updated_at": time.perf_counter(), "mode_label": "training",
+                "run_id": run_id, "arm": arm, "schedule": schedule, "seed": seed, "env": game_name,
+                "post_warmup_decisions": int(post_warmup_decisions),
+                "live_raw_frames": int(live_raw_frames),
+                "ep_return_so_far": float(ep_return), "ep_decisions_so_far": int(ep_decisions),
+                "ep_raw_frames_so_far": int(ep_raw), "episode_idx": int(ep_idx),
+                "last_action": int(last_a), "last_reward": float(last_r),
+                "recent_actions": recent_actions[-24:], "recent_rewards_sum": float(sum(recent_rewards[-24:])),
+                "completed_evals": sorted(int(x) for x in completed_evals),
+                "scorer_perm_id": int(cur_pid),
+                "scorer_note": "scorer_perm_id is ground-truth scorer state, never given to agent",
+                "s_fast": float(last_tel.get("s_fast", 0.0)), "s_t": float(last_tel.get("s_t", 0.0)),
+                "mode": int(last_tel.get("mode", 0)), "beta": float(last_tel.get("beta", 0.0)),
+                "open_thresh": float(cfg["referee"]["open_thresh"]),
+                "close_thresh": float(cfg["referee"]["close_thresh"]),
+            })
 
         def save_checkpoint(tag: str) -> None:
             runner_state = {
@@ -518,6 +587,12 @@ def run_single(
             ep_decisions += 1
             ep_raw += raw_adv
             obs = ap["rgb"]
+            last_a, last_r = int(a), r_step
+            recent_actions.append(int(a))
+            recent_rewards.append(float(r_step))
+            if len(recent_actions) > 64:
+                del recent_actions[:-64]
+                del recent_rewards[:-64]
             tel = getattr(agent, "last_telemetry", {}) or {}
             if tel and "mode" in tel:
                 last_tel = tel
@@ -555,15 +630,25 @@ def run_single(
             for b in raw_checkpoints:
                 if live_raw_frames >= b and b not in completed_evals:
                     t_e0 = time.perf_counter()
+                    write_live_status()
+                    cp_eval, cpid_eval = schedule_mgr.perm_at(int(total_dec + 1), action_dim)
                     rows, eval_envs = run_greedy_eval(
                         agent, game_name, env_cfg, eval_envs, n_eval_eps, b,
                         int(total_dec + 1), live_raw_frames, frames_dir=run_dir / "frames",
+                        live_dir=live_dir, meta_info={"run_id": run_id, "arm": arm, "schedule": schedule, "seed": seed},
+                        eval_perm=(cp_eval if schedule == "aba_switch" else None), eval_perm_id=int(cpid_eval if schedule == "aba_switch" else 0),
                     )
                     for row in rows:
                         eval_w.write(row)
                     completed_evals.add(b)
                     eval_wall_s += time.perf_counter() - t_e0
                     save_checkpoint(str(b))
+                    write_live_status()
+
+            now_t = time.perf_counter()
+            if now_t - last_live_write >= 1.0:
+                last_live_write = now_t
+                write_live_status()
 
             if post_warmup_decisions - last_ckpt_step >= 2500:
                 # Periodic resume checkpoint: write last.ckpt.pt once (not duplicate ckpt_last.pt).
@@ -588,6 +673,7 @@ def run_single(
             rows, eval_envs = run_greedy_eval(
                 agent, game_name, env_cfg, eval_envs, n_eval_eps, final_label,
                 int(total_dec + 1), live_raw_frames, frames_dir=run_dir / "frames",
+                live_dir=live_dir, meta_info={"run_id": run_id, "arm": arm, "schedule": schedule, "seed": seed},
             )
             for row in rows:
                 eval_w.write(row)
