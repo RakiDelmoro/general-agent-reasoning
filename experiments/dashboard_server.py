@@ -94,6 +94,77 @@ def _file_url(results_root: Path, p: Path) -> str | None:
     return f"/file/{rel}?m={p.stat().st_mtime_ns}"
 
 
+def load_combined_matrix(results_root: Path) -> dict | None:
+    """Merge Wave-1 and focus matrix status files and reconcile against completed runs on disk.
+
+    A completed summary.json on disk (without INVALID_REASON.txt or CAP_INTERRUPTED.txt)
+    always marks the cell completed and resolves its real run_id (including suffix names
+    like _r1). Stale 'running' flags from a stopped queue reset to pending unless a fresh
+    live/status.json exists on disk.
+    """
+    w1 = _read_json(results_root / "phase_c" / "matrix_status.json")
+    wf = _read_json(results_root / "phase_c_focus" / "matrix_status.json")
+    base = dict(wf) if wf else (dict(w1) if w1 else {})
+    if not base:
+        return None
+    base["matrix_label"] = "Phase C — Pong focus queue (H1 core + H2 A→B→A)" if wf else "Phase C — Pong main comparisons"
+
+    completed_by_key: dict[tuple, tuple[float, Path]] = {}
+    for sp in results_root.glob("phaseC_pong_*/summary.json"):
+        d = sp.parent
+        if (d / "INVALID_REASON.txt").exists() or (d / "CAP_INTERRUPTED.txt").exists():
+            continue
+        s = _read_json(sp) or {}
+        if s.get("status") != "completed":
+            continue
+        m = _read_json(d / "run_meta.json") or {}
+        key = (m.get("arm"), m.get("schedule"), m.get("seed"))
+        mt = sp.stat().st_mtime
+        if key not in completed_by_key or mt > completed_by_key[key][0]:
+            completed_by_key[key] = (mt, d)
+
+    raw_cells = list(wf.get("cells", []) if wf else [])
+    for c in (w1.get("cells", []) if w1 else []):
+        key = (c.get("arm"), c.get("schedule"), c.get("seed"))
+        if not any((x.get("arm"), x.get("schedule"), x.get("seed")) == key for x in raw_cells):
+            raw_cells.append(c)
+
+    merged_cells: list[dict] = []
+    seen_keys: set[tuple] = set()
+    now_perf = time.perf_counter()
+    for c in raw_cells:
+        cell = dict(c)
+        key = (cell.get("arm"), cell.get("schedule"), cell.get("seed"))
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        cell["index"] = len(merged_cells)
+        if key in completed_by_key:
+            d = completed_by_key[key][1]
+            cell["run_id"] = d.name
+            cell["status"] = "completed"
+            if not cell.get("completed_budget_targets"):
+                cell["completed_budget_targets"] = [25000, 50000, 100000, 250000]
+        else:
+            cell["status"] = cell.get("status") or "pending"
+            if cell["status"] == "running":
+                rid = cell.get("run_id") or ""
+                live = _read_json(results_root / rid / "live" / "status.json") or {}
+                fresh = bool(live and (now_perf - float(live.get("updated_at", 0))) < 10.0)
+                if not fresh:
+                    cell["status"] = "pending"
+        merged_cells.append(cell)
+
+    counts: dict[str, int] = {}
+    for c in merged_cells:
+        counts[c["status"]] = counts.get(c["status"], 0) + 1
+    running_indices = [c["index"] for c in merged_cells if c["status"] == "running"]
+    base["active_cell_index"] = running_indices[0] if running_indices else None
+    base["cells"] = merged_cells
+    base["counts_by_status"] = counts
+    return base
+
+
 class DashboardData:
     def __init__(self, results_root: Path):
         self.results_root = Path(results_root).resolve()
@@ -156,7 +227,7 @@ class DashboardData:
 
     def state(self, run_id: str | None, schedule_view: str | None) -> dict:
         now_perf = time.perf_counter()
-        matrix = _read_json(self.results_root / "phase_c" / "matrix_status.json")
+        matrix = load_combined_matrix(self.results_root)
         runs = self._discover_runs(matrix)
 
         run_summaries = []
@@ -527,7 +598,7 @@ async function poll(){
       const fin = m.finished_reason ? `<span class="badge b-warn">${esc(m.finished_reason)}</span>` : `<span class="badge b-run">MATRIX RUNNING</span>`;
       document.getElementById("matrixBanner").innerHTML = `
         <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">
-          <div><b>Phase C — Pong main comparisons</b> ${fin} <span class="badge b-muted">frozen config sha ${esc((m.frozen_config_sha256||"").slice(0,12))}</span> <span class="badge b-muted">git ${esc((m.git_commit||"").slice(0,8))}</span></div>
+          <div><b>${esc(m.matrix_label||"Phase C — Pong main comparisons")}</b> ${fin} <span class="badge b-muted">frozen config sha ${esc((m.frozen_config_sha256||"").slice(0,12))}</span> <span class="badge b-muted">git ${esc((m.git_commit||"").slice(0,8))}</span></div>
           <div class="muted">Elapsed ${fmt(m.elapsed_min,1)} min / cap ${fmt(m.wall_cap_min,0)} min · Done ${done}/${tot} cells ${runN?`(${runN} running)`:""}</div>
         </div>
         <div class="bar"><div style="width:${pct}%"></div></div>
