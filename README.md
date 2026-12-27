@@ -32,11 +32,11 @@ flowchart LR
 ```text
 configs/                 # gar1_default.yaml, frozen configs, per-arm override YAMLs
 gar/core/                # environment-agnostic GAR-1 implementation (pure tensors, @torch.no_grad)
-envs/                    # worker server/client (localhost TCP), wrappers, game worker factories
+environments/            # worker_protocol.py (server), worker_client.py, wrappers, game workers
 baselines/               # MFEC, CleanKNN_HC, Random, RunRightPrior variants
-exp/                     # run_train, run_matrix, calibrate, dashboard, smoke & plot scripts
+experiments/             # run_train.py, run_matrix.py, calibrate.py, dashboard.py, smoke & plot scripts
 tests/                   # unit, firewall, eval-purity, and subprocess worker tests
-scripts/                 # cross-platform venv setup scripts (Linux/WSL bash, Windows PowerShell)
+scripts/                 # setup_environments.sh / .ps1 (Linux/WSL bash and Windows PowerShell)
 docs/                    # ALL documentation, decisions, protocols, and experiment results
   architecture.md        # exact GAR-1 equations, shapes, defaults, switches (synced with gar/core)
   decisions.md           # decision log (context -> decision -> rationale -> evidence)
@@ -67,8 +67,8 @@ Three isolated interpreters are configured by setup scripts and recorded in loca
 
 ```bash
 # Setup (on WSL with repo on a slow 9p mount, GAR_VENV_HOME=/root/gar_venvs keeps venvs on native ext4)
-bash scripts/setup_envs.sh              # Linux/WSL
-# powershell scripts/setup_envs.ps1      # Windows
+bash scripts/setup_environments.sh              # Linux/WSL
+# powershell scripts/setup_environments.ps1      # Windows
 
 # Full unit, firewall, purity, and worker tests (including Mario)
 .venv/bin/python -m pytest tests/ -v --tb=short
@@ -76,7 +76,7 @@ bash scripts/setup_envs.sh              # Linux/WSL
 .venv/bin/python -m pytest tests/ -q -m "not mario"
 
 # Live dashboard from logged files only (auto-refreshes every 30s when opened)
-.venv/bin/python -m exp.dashboard --out results/dashboard.html
+.venv/bin/python -m experiments.dashboard --out results/dashboard.html
 ```
 
 Never push to GitHub or alter remotes without explicit researcher instruction.

@@ -16,7 +16,7 @@ if str(REPO_ROOT) not in sys.path:
 def run_one_cell(args_tuple) -> dict:
     env_name, arm, schedule, seed, budget, config_paths, extra_sets, device = args_tuple
     cmd = [
-        sys.executable, "-m", "exp.run_train", "--env", env_name, "--arm", arm,
+        sys.executable, "-m", "experiments.run_train", "--env", env_name, "--arm", arm,
         "--schedule", schedule, "--seed", str(seed), "--device", device,
     ]
     if budget is not None:

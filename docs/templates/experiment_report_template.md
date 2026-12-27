@@ -42,7 +42,7 @@ State seed counts, non-serialized emulator state on resume, representation/dimen
 ## 7. Reproduction commands and run IDs
 
 ```bash
-.venv/bin/python -m exp.run_matrix --env <env> --arms <...> --schedules <...> --seeds <...>
+.venv/bin/python -m experiments.run_matrix --env <env> --arms <...> --schedules <...> --seeds <...>
 ```
 
 List raw `results/<run_id>/` directories and summary CSV path(s) stored beside this report. End with explicit statement of whether the phase gate passes, stops, or halts under kill rules.

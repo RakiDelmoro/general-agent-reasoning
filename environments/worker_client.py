@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from envs.worker_proto import recv_msg, send_msg
+from environments.worker_protocol import recv_msg, send_msg
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VALID_GAMES = ("pong", "maze", "mario")
@@ -72,7 +72,7 @@ class WorkerClient:
             creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         self._proc = subprocess.Popen(
             [
-                self._exe, "-u", "-m", "envs.worker_proto",
+                self._exe, "-u", "-m", "environments.worker_protocol",
                 "--port-file", str(self._port_file),
                 "--game", game, "--config-json", json.dumps(config or {}),
             ],

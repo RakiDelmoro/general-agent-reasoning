@@ -7,7 +7,7 @@ import hashlib
 import numpy as np
 import gymnasium as gym
 
-from envs.common_wrappers import (
+from environments.common_wrappers import (
     ActionPermutationWrapper,
     FrameSkipWrapper,
     ReducedActionWrapper,

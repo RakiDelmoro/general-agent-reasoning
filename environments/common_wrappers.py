@@ -1,6 +1,6 @@
 """Gymnasium wrappers for reduced actions, hidden permutations, and raw pixel pipeline.
 
-Imported only inside worker subprocesses (never by worker_client / worker_proto).
+Imported only inside worker subprocesses (never by worker_client / worker_protocol).
 """
 
 from __future__ import annotations

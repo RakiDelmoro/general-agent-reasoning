@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from envs.common_wrappers import (
+from environments.common_wrappers import (
     ActionPermutationWrapper,
     FrameSkipWrapper,
     ReducedActionWrapper,

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from envs.worker_client import WorkerClient
+from environments.worker_client import WorkerClient
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENV_PATHS_FILE = REPO_ROOT / "env_paths.json"

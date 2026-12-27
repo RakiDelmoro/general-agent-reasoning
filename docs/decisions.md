@@ -22,7 +22,7 @@ Format: each decision records **Context → Decision → Rationale / tradeoff �
 
 - **Status:** Active (supersedes initial multiprocessing Pipe + `ctx.set_executable` design).
 - **Context:** Initial spawn design from Python 3.12 parent to Python 3.13 Mario interpreter crashed before user code ran: `multiprocessing.spawn` overwrites child `sys.path` with the parent's stdlib paths, so Python 3.13 imported Python 3.12's `random` module and failed on C extension `_random` (`EOFError` on parent handshake). Cleaning `sys.path` inside `_worker_main` was too late because unpickling the target happens earlier.
-- **Decision:** Launch workers via `subprocess.Popen([venv_python, "-u", "-m", "envs.worker_proto", ...], start_new_session=True)` with clean environment (`PYTHONHOME` removed, `PYTHONPATH` set to repo root only). Parent and child communicate over TCP on `127.0.0.1` with 8-byte length-prefixed `pickle` frames, socket `settimeout` deadlines, startup `ready` handshake with full child traceback on failure, and process-group termination on `close()`/exceptions/`atexit`. Child stdout/stderr go to a per-worker temp log file (avoids ALE C++ banner corrupting frame streams and avoids pipe-buffer deadlock).
+- **Decision:** Launch workers via `subprocess.Popen([venv_python, "-u", "-m", "environments.worker_protocol", ...], start_new_session=True)` with clean environment (`PYTHONHOME` removed, `PYTHONPATH` set to repo root only). Parent and child communicate over TCP on `127.0.0.1` with 8-byte length-prefixed `pickle` frames, socket `settimeout` deadlines, startup `ready` handshake with full child traceback on failure, and process-group termination on `close()`/exceptions/`atexit`. Child stdout/stderr go to a per-worker temp log file (avoids ALE C++ banner corrupting frame streams and avoids pipe-buffer deadlock).
 - **Rationale / tradeoff:** Uses the brief's explicitly allowed TCP option; eliminates cross-ABI spawn issues entirely on both Windows and Linux. Port-file handoff (`bind(0)` chosen port written by child) avoids port-allocation races and stdout parsing. Frame pickle size is bounded (512 MB sanity cap; payloads are ~12 KB RGB).
 - **Verification:** 9/9 worker tests pass (determinism, exact payload, Maze layouts, idempotent close, child PID exit via `psutil.pid_exists`); system-wide orphan scan after smoke and resume found 0 worker processes.
 
@@ -67,7 +67,7 @@ Format: each decision records **Context → Decision → Rationale / tradeoff �
 - **Status:** Active (recorded before learning experiments).
 - **Context:** Different arms sample different actions during live warm-up, which would give each arm a different frozen lens and unequal early experience. Interleaving warm-up with live stepping also mixes warm-up frames into budget accounting.
 - **Decision:** Runner generates one `results/shared_warmup/<env>_seed<S>.npz` per `(env, seed)` using uniform random actions from scorer `PCG64(seed+300000)` with exact `(rgb, a, r, next_rgb, term, trunc)` episode boundaries. Every feature arm calls `run_shared_warmup(records)` before live env reset (`seed=seed+500000`), replaying lens stats, filter freeze, and one causal warm-up pass into books. `run_shared_warmup` loads arrays once from the `.npz` under `with np.load(...)` (fixing an OOM caused by re-decompressing `NpzFile[key]` 2,000 times). Raw warm-up records are deleted (`None` + `gc.collect()`) immediately after replay. Primary budgets sum scorer `raw_frames_advanced` after warm-up only; raw warm-up frames and decision steps are also logged separately.
-- **Verification:** Shared warm-up file loads in ~0.48 s; lens hashes identical across arms per seed and asserted by `exp.run_matrix.verify_lens_hashes`.
+- **Verification:** Shared warm-up file loads in ~0.48 s; lens hashes identical across arms per seed and asserted by `experiments.run_matrix.verify_lens_hashes`.
 
 ## D-010 — Closed-form multi-evaluation via one deep snapshot per checkpoint; fixed eval RNG seeds
 
@@ -112,20 +112,32 @@ Format: each decision records **Context → Decision → Rationale / tradeoff �
 
 - **Status:** Active (environment-specific; default scripts still use in-repo `.venv` on native drives).
 - **Context:** Repo working directory in this container is a 9p mount to Windows `C:\`. `uv` hardlinking from `/root/.cache/uv` fails across filesystems and fell back to full copy of >4 GB CUDA wheels onto 9p (stalled >12 min). Also `git` treats `.venv` symlinks as files, so directory-only ignore rules `.venv/` left symlink entries showing in `git status`.
-- **Decision:** Create venvs on native filesystem (`/root/gar_venvs/.venv{,-gym,-mario}`) via uv `--link-mode hardlink` (~25 s install from cache) and symlink `.venv`, `.venv-gym`, `.venv-mario` in repo root. `env_paths.json` points to standard repo `.venv*/bin/python` paths. `.gitignore` covers `.venv*` and `.venv*/**` (both file/symlink and directory semantics), caches, `.devcontainer/`, `results/*` (keeping `results/.gitkeep`), `*.pt`, `*.npz`, etc. `scripts/setup_envs.sh` accepts `GAR_VENV_HOME` for this case.
+- **Decision:** Create venvs on native filesystem (`/root/gar_venvs/.venv{,-gym,-mario}`) via uv `--link-mode hardlink` (~25 s install from cache) and symlink `.venv`, `.venv-gym`, `.venv-mario` in repo root. `env_paths.json` points to standard repo `.venv*/bin/python` paths. `.gitignore` covers `.venv*` and `.venv*/**` (both file/symlink and directory semantics), caches, `.devcontainer/`, `results/*` (keeping `results/.gitkeep`), `*.pt`, `*.npz`, etc. `scripts/setup_environments.sh` accepts `GAR_VENV_HOME` for this case.
 - **Verification:** `git ls-files --others --exclude-standard` returned `0` (clean `git status`); report PNGs/CSVs verified not ignored. Nothing from `.venv*` or `results/` is committed.
 
 ## D-016 — Centralize human-readable records under `docs/`
 
 - **Status:** Active.
 - **Context:** Initial scaffold placed `ARCHITECTURE.md`, `protocol_gar1_pixels_v1.md`, and `reports/` at repo root. Researcher requested a senior-engineer layout with one clean documentation tree covering decisions and experiment results.
-- **Decision:** Keep root front-door `README.md` plus code/data directories (`gar/`, `envs/`, `baselines/`, `exp/`, `configs/`, `tests/`, `scripts/`, git-ignored `results/`). Put all durable documents under `docs/`:
+- **Decision:** Keep root front-door `README.md` plus code/data directories (`gar/`, `environments/`, `baselines/`, `experiments/`, `configs/`, `tests/`, `scripts/`, git-ignored `results/`). Put all durable documents under `docs/`:
   - `docs/architecture.md` (moved from root `ARCHITECTURE.md`),
   - `docs/protocols/protocol_gar1_pixels_v1.md` (moved pre-registered v1 file; filename/version preserved),
   - `docs/decisions.md` (this log),
   - `docs/experiments/README.md` (experiment registry) and one self-contained folder per phase (`docs/experiments/phase-a/{report.md,smoke.png,smoke_summary.csv}`), plus `docs/templates/` for future reports.
-  Move `scripts/plot_phase_a.py` to `exp/plot_phase_a.py` and point outputs at `docs/experiments/phase-a/`. Add `pyproject.toml` with pytest `testpaths` and marker registration. Remove empty legacy `reports/` folder.
+  Move `scripts/plot_phase_a.py` to `experiments/plot_phase_a.py` and point outputs at `docs/experiments/phase-a/`. Add `pyproject.toml` with pytest `testpaths` and marker registration. Remove empty legacy `reports/` folder.
 - **Rationale / non-goals:** Zero equations or experimental numbers changed by the move; commit hashes in the Phase A report are updated to explain original vs moved paths for full provenance.
+
+## D-017 — Full-word directory and module names (no `exp`/`envs`/`proto` abbreviations)
+
+- **Status:** Active.
+- **Context:** Researcher objected to cryptic short directory names such as `exp/` ("what is that exp???").
+- **Decision:**
+  - `exp/` → `experiments/` (Python package `experiments`: `run_train.py`, `run_matrix.py`, `calibrate.py`, `dashboard.py`, `utils.py`, `smoke_phase_a.py`, `plot_phase_a.py`). Note the distinct purposes: root `experiments/` is runnable harness code; `docs/experiments/` is experiment reports and summary tables.
+  - `envs/` → `environments/` (worker package).
+  - `environments/worker_proto.py` → `environments/worker_protocol.py` (subprocess module launched as `python -m environments.worker_protocol`).
+  - `scripts/setup_envs.{sh,ps1}` → `scripts/setup_environments.{sh,ps1}`.
+  - `gar/core/` keeps its name because `GAR` is the project and architecture's proper name (General Agent Reasoning), not a truncated word.
+- **Rationale:** Self-explanatory paths for readers and IDE navigation; all imports, `-m` invocations, tests, setup scripts, and docs updated together.
 
 ## Future proposals (NOT enabled in default GAR-1)
 

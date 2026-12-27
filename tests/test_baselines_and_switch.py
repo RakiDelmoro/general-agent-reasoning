@@ -10,12 +10,12 @@ from baselines import CleanKNN_HC, MFEC, Random, RunRightPriorArgmax, RunRightPr
 from gar.core.agent import GAR1
 from gar.core.config import load_config
 from conftest import make_synthetic_warmup
-from exp.run_train import SwitchSchedule, resolve_env_defaults
+from experiments.run_train import SwitchSchedule, resolve_env_defaults
 
 
 def test_run_greedy_eval_calls_observe_between_acts(tmp_path):
     import psutil
-    from exp.run_train import run_greedy_eval
+    from experiments.run_train import run_greedy_eval
     cfg = resolve_env_defaults(load_config(), env_name="maze", schedule="stationary")
     env_cfg = {"frame_skip": 1, "maze_layout_mode": "fixed", "maze_id": cfg["env"]["maze_id"]}
     ag = GAR1(cfg, 3, device="cpu", seed=0)

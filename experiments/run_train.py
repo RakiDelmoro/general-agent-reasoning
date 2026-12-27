@@ -21,10 +21,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from baselines import CleanKNN_HC, MFEC, Random, RunRightPriorArgmax, RunRightPriorSample
-from envs.worker_client import WorkerClient
+from environments.worker_client import WorkerClient
 from gar.core.agent import GAR1
 from gar.core.config import REPO_ROOT as CORE_ROOT, load_config
-from exp.utils import CsvWriter, JsonlWriter, git_commit, git_dirty, sha256_file, set_global_seeds, write_yaml
+from experiments.utils import CsvWriter, JsonlWriter, git_commit, git_dirty, sha256_file, set_global_seeds, write_yaml
 
 def resolve_env_defaults(cfg: dict[str, Any], env_name: str | None = None, schedule: str | None = None,
                          frame_skip: int | None = None) -> dict[str, Any]:

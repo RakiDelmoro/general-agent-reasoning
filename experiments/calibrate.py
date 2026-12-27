@@ -13,11 +13,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from envs.worker_client import WorkerClient
+from environments.worker_client import WorkerClient
 from gar.core.agent import GAR1
 from gar.core.config import load_config
-from exp.run_train import SwitchSchedule, load_or_generate_shared_warmup
-from exp.utils import sha256_file, set_global_seeds, write_yaml
+from experiments.run_train import SwitchSchedule, load_or_generate_shared_warmup
+from experiments.utils import sha256_file, set_global_seeds, write_yaml
 
 VALIDATION_SEEDS = [101, 102, 103]
 

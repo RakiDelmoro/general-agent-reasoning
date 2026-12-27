@@ -98,11 +98,11 @@ def _agent_payload(obs, reward, term, trunc) -> dict:
 
 def _make_game_env(game: str, config: dict):
     if game == "pong":
-        from envs.pong_worker import make_env
+        from environments.pong_worker import make_env
     elif game == "maze":
-        from envs.maze_worker import make_env
+        from environments.maze_worker import make_env
     elif game == "mario":
-        from envs.mario_worker import make_env
+        from environments.mario_worker import make_env
     else:
         raise ValueError(f"unknown game {game!r}; expected 'pong', 'maze', or 'mario'")
     return make_env(config or {})

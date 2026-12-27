@@ -24,7 +24,7 @@ Hardware verified: WSL2 Linux (`6.18.58.1-microsoft-standard-WSL2`), NVIDIA GeFo
 
 `env_paths.json` sets `mario_status: "READY"` (`mario_python` non-null). It is git-ignored as required.
 
-**WSL 9p storage note:** this container's working directory is a 9p mount backed by Windows `C:\`, where hardlinks fail and copying PyTorch CUDA wheels (several GB) stalled for >12 minutes. The three virtualenvs were therefore installed on native Linux filesystem (`/root/gar_venvs/...`) using uv hardlinks (installed in ~25 seconds once cached) and symlinked at repo-root `.venv`, `.venv-gym`, `.venv-mario` so all standard `.venv/bin/python` and `env_paths.json` paths work unchanged. `.gitignore` explicitly ignores both directory and symlink forms of `.venv*`. `scripts/setup_envs.sh` supports `GAR_VENV_HOME=/native/path` to reproduce this on WSL mounts and defaults to normal in-repo `.venv` directories on native NTFS/ext4.
+**WSL 9p storage note:** this container's working directory is a 9p mount backed by Windows `C:\`, where hardlinks fail and copying PyTorch CUDA wheels (several GB) stalled for >12 minutes. The three virtualenvs were therefore installed on native Linux filesystem (`/root/gar_venvs/...`) using uv hardlinks (installed in ~25 seconds once cached) and symlinked at repo-root `.venv`, `.venv-gym`, `.venv-mario` so all standard `.venv/bin/python` and `env_paths.json` paths work unchanged. `.gitignore` explicitly ignores both directory and symlink forms of `.venv*`. `scripts/setup_environments.sh` supports `GAR_VENV_HOME=/native/path` to reproduce this on WSL mounts and defaults to normal in-repo `.venv` directories on native NTFS/ext4.
 
 ## 3. Test results (verbatim counts)
 
@@ -44,7 +44,7 @@ collected 27 items
 
 - **27 passed, 0 failed, 0 skipped.** Full Mario worker tests were included (not deselected). For `-m "not mario"`, the Mario-specific tests are marked `@pytest.mark.mario` so the fast subset also runs cleanly, but we ran and report the complete unfiltered suite.
 - Breakdown: 3 baseline/config/switch/greedy-eval tests + 9 environment worker tests (Pong determinism/payload/close, Maze determinism/payload/layouts/close, Mario determinism/payload/close) + 1 eval-purity & `weights_only` round-trip test + 3 firewall/signature/spy tests + 1 LSTD small-MDP test + 4 memory integrity tests + 1 no-backprop/50k-bound test + 3 referee FSM/pre-update tests + 1 exact RLS test = **27 tests**.
-- Worker determinism passed for all three games over 40 actions from fresh processes (`seed=123`; Maze fixed layout seed `12345`): identical RGB SHA-256 sequences and rewards, zero emulator non-determinism observed. Clean close killed child PIDs (checked via `psutil.pid_exists`) with idempotent `.close()`. A system-wide `psutil` scan for `envs.worker_proto` processes after smoke and after resume returned `[]` (zero leftover child PIDs).
+- Worker determinism passed for all three games over 40 actions from fresh processes (`seed=123`; Maze fixed layout seed `12345`): identical RGB SHA-256 sequences and rewards, zero emulator non-determinism observed. Clean close killed child PIDs (checked via `psutil.pid_exists`) with idempotent `.close()`. A system-wide `psutil` scan for `environments.worker_protocol` processes after smoke and after resume returned `[]` (zero leftover child PIDs).
 
 ## 4. Smoke benchmark setup and invariants
 
@@ -53,11 +53,11 @@ Each smoke run used `configs/gar1_default.yaml` (planning OFF), a 2,000-transiti
 Verified invariants on all runs:
 
 - Lens frozen after 2,000 transitions and hash **unchanged** from freeze to run end (`lens_unchanged_since_freeze = True` for 4/4 runs).
-- **Pong GAR1 and Pong MFEC lens SHA-256 identical**: `b35f546533b33600c8b4380de033d02fe7da5af0ccb81885a73929249b038586` (both from shared warm-up file SHA-256 `9020bc19dfb0af494e95f001d486301ca1cab43eaba403497a81b5d7e158852c`). `exp.run_matrix.verify_lens_hashes(results, 'pong', 0)` also passed. In a separate probe, GAR1 and MFEC `k_t` lookup keys on identical observations and trace states were **bit-identical** (`max abs diff = 0.0` on steps 0 and 1).
+- **Pong GAR1 and Pong MFEC lens SHA-256 identical**: `b35f546533b33600c8b4380de033d02fe7da5af0ccb81885a73929249b038586` (both from shared warm-up file SHA-256 `9020bc19dfb0af494e95f001d486301ca1cab43eaba403497a81b5d7e158852c`). `experiments.run_matrix.verify_lens_hashes(results, 'pong', 0)` also passed. In a separate probe, GAR1 and MFEC `k_t` lookup keys on identical observations and trace states were **bit-identical** (`max abs diff = 0.0` on steps 0 and 1).
 - `memory.size <= 20,000` (max observed 6,779) and all preallocated `data_ptr()` values fixed (enforced in unit tests too). Preallocated tensors copied via `load_state_dict` preserve `data_ptr()`.
 - Visit accounting: `sum(n[:size]) + evicted_visits <= total_writes` held on all GAR1 smoke runs after consolidation (exact equality holds before cross-note `consolidate_merge`; unit test verifies exact `== 50,000` across 50,000 writes with LRU eviction, and exact `sum(n)` conservation across `consolidate_merge`). Live `consolidate_merge` inside Quiet Tidy-Up executed 4 times on Pong GAR1 and 1 time on Mario GAR1 without pointer changes or non-finite values.
 - Every smoke checkpoint (`ckpt_<actual_raw>.pt` and `last.ckpt.pt`) loaded successfully with `torch.load(..., weights_only=True)` (`ckpt_weights_only_load_ok = True` for 4/4). Note smoke folders still contain an extra `ckpt_last.pt` produced by the pre-cleanup `save_checkpoint('last')` call; current code writes only `ckpt_<budget>.pt` and `last.ckpt.pt`.
-- Resume smoke check (archived non-deleted in `results/archive_phase_a_iterations/phaseA_resume_check`): ran 100 post-warm-up decisions on Pong GAR1, then `exp.run_train --resume <dir> --budget-decisions 200 --eval-episodes 1` restored agent/RNG/runner state from `last.ckpt.pt` (`weights_only=True`), continued to 200 decisions, and exited `status: completed`. Live emulator internal state is not serialized (documented resume semantics).
+- Resume smoke check (archived non-deleted in `results/archive_phase_a_iterations/phaseA_resume_check`): ran 100 post-warm-up decisions on Pong GAR1, then `experiments.run_train --resume <dir> --budget-decisions 200 --eval-episodes 1` restored agent/RNG/runner state from `last.ckpt.pt` (`weights_only=True`), continued to 200 decisions, and exited `status: completed`. Live emulator internal state is not serialized (documented resume semantics).
 
 ## 5. Smoke throughput, VRAM, memory, and referee table
 
@@ -81,7 +81,7 @@ Lens SHA-256 per smoke environment (seed 0):
 
 ## 6. Smoke greedy evaluation (NOT Phase C/D/E results)
 
-Settings: single seed `0`, end of 5,000 post-warm-up decisions (~20k raw frames on Pong/Mario, 5k steps on Maze), 5 greedy episodes on separate persistent eval workers at seeds `[7000..7004]`, `eps=0`, count bonus 0, zero learning/memory writes, traces reset per episode, saving real observed PNG thumbnails to `<run_dir>/frames/` (used by `exp/dashboard.py` under label "observed frames").
+Settings: single seed `0`, end of 5,000 post-warm-up decisions (~20k raw frames on Pong/Mario, 5k steps on Maze), 5 greedy episodes on separate persistent eval workers at seeds `[7000..7004]`, `eps=0`, count bonus 0, zero learning/memory writes, traces reset per episode, saving real observed PNG thumbnails to `<run_dir>/frames/` (used by `experiments/dashboard.py` under label "observed frames").
 
 | Env / Arm | Per-episode greedy returns | Mean | Scorer metrics |
 |---|---|---|---|
@@ -94,7 +94,7 @@ Maze goal reward check: a scorer-only BFS path-finder probe (used once in setup 
 
 ![Phase A smoke logged curves](smoke.png)
 
-Small tracked CSV table: [`smoke_summary.csv`](smoke_summary.csv) (~0.9 KB, stored beside this report). Live dashboard verified to render from real files only into `results/dashboard.html` (`python -m exp.dashboard --out results/dashboard.html`).
+Small tracked CSV table: [`smoke_summary.csv`](smoke_summary.csv) (~0.9 KB, stored beside this report). Live dashboard verified to render from real files only into `results/dashboard.html` (`python -m experiments.dashboard --out results/dashboard.html`).
 
 ## 7. Bugs found & fixes during Phase A (all fixed before final verification)
 
@@ -102,7 +102,7 @@ Small tracked CSV table: [`smoke_summary.csv`](smoke_summary.csv) (~0.9 KB, stor
 2. **Pong ALE action names do not contain `'UP'`/`'DOWN'`:** `ale-py` 0.12 `ALE/Pong-v5` `get_action_meanings()` returns `['NOOP', 'FIRE', 'RIGHT', 'LEFT', ...]`. Pixel-difference probe on player paddle columns showed full ALE action 2 (`RIGHT`) moves paddle **UP** (y 34..111) and action 3 (`LEFT`) moves paddle **DOWN** (y 96..193). **Fix:** documented deterministic fallback (`UP→RIGHT` index 2, `DOWN→LEFT` index 3) so reduced actions remain `['NOOP','FIRE','UP','DOWN']` mapped to full indices `[0,1,2,3]`; A → B → A swap is reduced indices `(2,3)` and full `(2,3)` simultaneously. Recorded in protocol pre-experiment clarifications.
 3. **MiniGrid 3.3 API and fixed-layout trap:** `env.unwrapped.actions` is an `IntEnum` (`left=0, right=1, forward=2`), and `env.reset()` with no seed generates a **new** FourRooms layout (3 differing grid hashes observed). **Fix:** map by enum key `.value`; fixed mode calls `env.reset(seed=12345)` on **every** reset (verified bit-identical grid hash across episodes); random mode draws from scorer `PCG64(seed+200000)`. `MiniGrid-FourRooms-v0` default `max_steps` measured to be **100** (`truncated=True` at time limit).
 4. **`torch.linalg.eigh(A, B)` does not accept a generalized matrix `B`** (second positional argument is `UPLO: str`): replaced with exact Cholesky-whitened generalized symmetric eigenproblem in pure torch (`L = cholesky(B)`, `C = L^-1 A L^-T` symmetrized, `eigh(C)`, `V = L^-T W`, unit column norms, descending eigenvalues), documented in `docs/architecture.md`. Verified in all warm-up freezes including tests.
-5. **Core firewall tokens in `gar/core/`:** env-name helper in `gar/core/config.py` contained game names, and local variable `max_pos` contained banned substring `x_pos`. **Fix:** moved `resolve_env_defaults` to `exp/run_train.py` (runner-side, where env names belong) and renamed variable to `peak_idx`. Firewall test now scans all 9 `gar/core/*.py` files clean.
+5. **Core firewall tokens in `gar/core/`:** env-name helper in `gar/core/config.py` contained game names, and local variable `max_pos` contained banned substring `x_pos`. **Fix:** moved `resolve_env_defaults` to `experiments/run_train.py` (runner-side, where env names belong) and renamed variable to `peak_idx`. Firewall test now scans all 9 `gar/core/*.py` files clean.
 6. **Missing `snap.observe` in greedy evaluation harness:** first smoke attempt failed immediately at the second greedy `act` on a snapshot because `run_greedy_eval` stepped the env without calling `snap.observe`. Fixed and added regression test `test_run_greedy_eval_calls_observe_between_acts` (also asserts saved observed PNGs and clean PID exit). Failed folder retained under archive with `FAILED.txt`.
 7. **Repeated `NpzFile[key]` decompression OOM:** `load_or_generate_shared_warmup` indexed `data['next_rgb'][i]` inside a 2,000-item list comprehension; each `NpzFile[key]` access re-decompresses the whole array from the zip (2000 × ~25 MB reads → `OSError: Errno 12 Cannot allocate memory`). **Fix:** load each array once inside `with np.load(path) as npz:` and slice memory; warm-up file now loads in ~0.48 s.
 8. **Throughput below 80 dec/s initially (78.24 dec/s on Pong GAR1):** profiling found per-action `torch.nonzero` loops (each triggers CUDA sync), multiple scalar `.item()` syncs per `learn_transition`, and large `[4096, 4, size]` unchunked KNN tensors during Quiet Tidy-Up. **Fix (math-preserving only):**
@@ -126,7 +126,7 @@ Small tracked CSV table: [`smoke_summary.csv`](smoke_summary.csv) (~0.9 KB, stor
   - Brief's tidy code snippet indexed `q_blend_batch(...)[1]` (`beta`) before `.max(dim=1)`; implemented `q_blend_batch(...)[0].max(dim=1)` selecting `q_blend` values as specified in prose and warm-up replay.
   - Brief's count-bonus formula `eta / sqrt(N_soft + 1.0)` adds one scalar `N_soft` (not per-action) to `scores`, which is invariant under `argmax`. Implemented exactly as given (`count_bonus_eta` default 0.05 has no effect on non-planning argmax; randomized tie-break is not added to GAR-1 default) and noted in `docs/architecture.md`.
   - Memory `total_writes` remains cumulative historical `learn_transition` calls; after cross-note `consolidate_merge`, `sum(n[:size]) + evicted_visits <= total_writes` with exact `sum(n)` and `evicted_visits` conservation by merge/eviction rules (documented in `docs/architecture.md`).
-- **Storage and portability:** on a normal Windows 11 NTFS machine `scripts/setup_envs.ps1` creates regular in-repo `.venv` folders. Our container used native-ext4 venvs behind repo-root symlinks; those symlinks and `results/` (including all 133 MB checkpoints, warm-up `.npz` files, and dashboard HTML) are git-ignored and were never committed. Pre-existing untracked `.devcontainer/devcontainer.json` was left untouched and untracked.
+- **Storage and portability:** on a normal Windows 11 NTFS machine `scripts/setup_environments.ps1` creates regular in-repo `.venv` folders. Our container used native-ext4 venvs behind repo-root symlinks; those symlinks and `results/` (including all 133 MB checkpoints, warm-up `.npz` files, and dashboard HTML) are git-ignored and were never committed. Pre-existing untracked `.devcontainer/devcontainer.json` was left untouched and untracked.
 
 ## 10. Exact commands to reproduce
 
@@ -134,8 +134,8 @@ From `/workspaces/general-agent-reasoning`:
 
 ```bash
 # 1. Environment setup (already run; env_paths.json present and Mario READY)
-# On WSL with repo on 9p, use native filesystem for speed: GAR_VENV_HOME=/root/gar_venvs bash scripts/setup_envs.sh
-bash scripts/setup_envs.sh
+# On WSL with repo on 9p, use native filesystem for speed: GAR_VENV_HOME=/root/gar_venvs bash scripts/setup_environments.sh
+bash scripts/setup_environments.sh
 
 # 2. CUDA capability check (or run inside python)
 .venv/bin/python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available(), torch.cuda.get_device_capability(0))"
@@ -146,16 +146,16 @@ bash scripts/setup_envs.sh
 .venv/bin/python -m pytest tests/ -q -m "not mario"
 
 # 4. Phase A smoke benchmarks (Pong GAR1, Pong MFEC, Maze GAR1, Mario GAR1 when venv ready)
-.venv/bin/python -u -m exp.smoke_phase_a
+.venv/bin/python -u -m experiments.smoke_phase_a
 
 # 5. Rebuild plots/tables and dashboard from logged CSV/JSONL files only
-.venv/bin/python -m exp.plot_phase_a
-.venv/bin/python -m exp.dashboard --out results/dashboard.html
+.venv/bin/python -m experiments.plot_phase_a
+.venv/bin/python -m experiments.dashboard --out results/dashboard.html
 
 # 6. Example single-arm runner call (Phase C-style budget flags supported; NOT run here for 25k+ budgets)
-.venv/bin/python -m exp.run_train --env pong --arm GAR1 --schedule stationary --seed 0 --budget 25000
+.venv/bin/python -m experiments.run_train --env pong --arm GAR1 --schedule stationary --seed 0 --budget 25000
 ```
 
 ## 11. Next step (requires explicit researcher approval)
 
-Phase A gate is complete and we are stopping here per the brief (`AUTO_PROCEED_PHASES` was not set). Next on approval is **Phase B**: validation-only calibration on Pong seeds `[101, 102, 103]` (`exp/calibrate.py` present; uses only validation seeds, pre-declares an ≤8-cell grid around measured `s_fast` and `d1` quantiles including default `2.5/1.4`, enforces <2% stationary Surprise criterion, and writes SHA-256-hashed `configs/gar1_v1_frozen.yaml`).
+Phase A gate is complete and we are stopping here per the brief (`AUTO_PROCEED_PHASES` was not set). Next on approval is **Phase B**: validation-only calibration on Pong seeds `[101, 102, 103]` (`experiments/calibrate.py` present; uses only validation seeds, pre-declares an ≤8-cell grid around measured `s_fast` and `d1` quantiles including default `2.5/1.4`, enforces <2% stationary Surprise criterion, and writes SHA-256-hashed `configs/gar1_v1_frozen.yaml`).

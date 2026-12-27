@@ -5,7 +5,7 @@ from __future__ import annotations
 import gymnasium as gym
 from gymnasium import spaces
 
-from envs.common_wrappers import ActionPermutationWrapper, FrameSkipWrapper
+from environments.common_wrappers import ActionPermutationWrapper, FrameSkipWrapper
 
 MARIO_6 = [
     [],

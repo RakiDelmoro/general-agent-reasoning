@@ -14,10 +14,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import torch
-from envs.worker_client import WorkerClient
-from exp.run_train import load_or_generate_shared_warmup, run_single
+from environments.worker_client import WorkerClient
+from experiments.run_train import load_or_generate_shared_warmup, run_single
 from gar.core.config import load_config, validate_config
-from exp.run_train import resolve_env_defaults
+from experiments.run_train import resolve_env_defaults
 
 
 def _assert_no_leftover_workers() -> int:
@@ -25,7 +25,7 @@ def _assert_no_leftover_workers() -> int:
     leftovers = []
     for p in psutil.process_iter(["pid", "cmdline"]):
         cmd = " ".join(p.info.get("cmdline") or [])
-        if "envs.worker_proto" in cmd and int(p.info["pid"]) != os_getpid():
+        if "environments.worker_protocol" in cmd and int(p.info["pid"]) != os_getpid():
             leftovers.append((p.info["pid"], cmd[:120]))
     assert not leftovers, f"Leftover worker subprocesses after smoke: {leftovers}"
     return 0
