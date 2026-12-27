@@ -16,9 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def main() -> None:
     summary = json.loads((REPO_ROOT / "results" / "phase_a_smoke_summary.json").read_text())
     runs = summary["runs"]
-    reports = REPO_ROOT / "reports"
-    tables = reports / "tables"
-    tables.mkdir(parents=True, exist_ok=True)
+    phase_dir = REPO_ROOT / "docs" / "experiments" / "phase-a"
+    phase_dir.mkdir(parents=True, exist_ok=True)
 
     fields = [
         "env", "arm", "seed", "post_warmup_decisions", "post_warmup_raw_frames",
@@ -27,7 +26,7 @@ def main() -> None:
         "surprise_time_pct", "surprise_openings", "chapter_tags", "tidy_count",
         "cumulative_tidy_ms", "lens_unchanged_since_freeze", "ckpt_weights_only_load_ok",
     ]
-    with (tables / "phase_a_smoke_summary.csv").open("w", newline="", encoding="utf-8") as f:
+    with (phase_dir / "smoke_summary.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         for r in runs:
@@ -95,8 +94,8 @@ def main() -> None:
     axes[2].legend()
 
     fig.tight_layout()
-    fig.savefig(reports / "phase_a_smoke.png", dpi=120)
-    print("Saved reports/phase_a_smoke.png and reports/tables/phase_a_smoke_summary.csv")
+    fig.savefig(phase_dir / "smoke.png", dpi=120)
+    print(f"Saved {phase_dir / 'smoke.png'} and {phase_dir / 'smoke_summary.csv'}")
 
 
 if __name__ == "__main__":

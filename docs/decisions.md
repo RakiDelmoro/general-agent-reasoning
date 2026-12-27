@@ -1,0 +1,135 @@
+# GAR Decision Log
+
+Format: each decision records **Context → Decision → Rationale / tradeoff → Verification**. Newest entries append at the bottom. Decisions that constrain GAR-1's given architecture require researcher approval unless explicitly delegated.
+
+---
+
+## D-001 — GAR-1 default architecture is fixed; experiments use switches and frozen configs
+
+- **Status:** Active (given by researcher).
+- **Context:** Research asks whether a specific closed-form agent (lens + Scrapbook + Rule Book + referee + trust-blended policy) achieves online sample efficiency, A → B → A adaptation, surprise/novelty separation, and module-level causal attribution.
+- **Decision:** Implement default GAR-1 exactly per specification. Strict YAML loader rejects unknown keys and merges partial overrides over `configs/gar1_default.yaml`. Optional modules are controlled by config switches, never silently locked on. Invalid combination (`model.use_rulebook=False` without `policy.force_beta=1.0` and `use_surprise_plasticity=False`) raises `ValueError` at init.
+- **Consequence:** Default equations remain auditable against `docs/architecture.md`. Variant ideas must be proposed behind new off-by-default switches or separate `gar1_variant_<name>.yaml` configs.
+
+## D-002 — Isolated interpreter per environment domain; strict 4-key sensory payload
+
+- **Status:** Active.
+- **Context:** Agent needs PyTorch cu128+ (sm_120), Pong/Maze need gymnasium + ale-py + minigrid, and Mario (`nes-py==9.0.1`) needs Python 3.13 while parent runs Python 3.12. Mixing environments risks dependency conflicts and info/RAM leakage.
+- **Decision:** Three virtualenvs (`agent_python`, `gym_python`, `mario_python`) recorded in git-ignored `env_paths.json`. Workers communicate only with the parent via `WorkerClient`; every `agent_payload` contains **exactly** `{'rgb', 'reward', 'terminated', 'truncated'}` (`rgb` uint8 `(64,64,3)`). Scorer-only `info` fields, raw-frame counters, grid hashes, and `perm_id` go in a separate `scorer_payload` that the runner never passes to `act`/`observe`.
+- **Verification:** `tests/test_firewall.py` (token scan on all `gar/core/*.py`, signature check, spy check) and `tests/test_env_workers.py` (payload contract on all 3 games) pass. Parent process imports zero gym packages.
+
+## D-003 — Worker transport: `subprocess.Popen` + localhost TCP length-prefixed pickle (not `multiprocessing.spawn`)
+
+- **Status:** Active (supersedes initial multiprocessing Pipe + `ctx.set_executable` design).
+- **Context:** Initial spawn design from Python 3.12 parent to Python 3.13 Mario interpreter crashed before user code ran: `multiprocessing.spawn` overwrites child `sys.path` with the parent's stdlib paths, so Python 3.13 imported Python 3.12's `random` module and failed on C extension `_random` (`EOFError` on parent handshake). Cleaning `sys.path` inside `_worker_main` was too late because unpickling the target happens earlier.
+- **Decision:** Launch workers via `subprocess.Popen([venv_python, "-u", "-m", "envs.worker_proto", ...], start_new_session=True)` with clean environment (`PYTHONHOME` removed, `PYTHONPATH` set to repo root only). Parent and child communicate over TCP on `127.0.0.1` with 8-byte length-prefixed `pickle` frames, socket `settimeout` deadlines, startup `ready` handshake with full child traceback on failure, and process-group termination on `close()`/exceptions/`atexit`. Child stdout/stderr go to a per-worker temp log file (avoids ALE C++ banner corrupting frame streams and avoids pipe-buffer deadlock).
+- **Rationale / tradeoff:** Uses the brief's explicitly allowed TCP option; eliminates cross-ABI spawn issues entirely on both Windows and Linux. Port-file handoff (`bind(0)` chosen port written by child) avoids port-allocation races and stdout parsing. Frame pickle size is bounded (512 MB sanity cap; payloads are ~12 KB RGB).
+- **Verification:** 9/9 worker tests pass (determinism, exact payload, Maze layouts, idempotent close, child PID exit via `psutil.pid_exists`); system-wide orphan scan after smoke and resume found 0 worker processes.
+
+## D-004 — Raw pixel source: native `obs` for ALE and Mario; `env.render()` for MiniGrid
+
+- **Status:** Active.
+- **Context:** Headless ALE/Mario `render()` can carry display/context overhead or platform quirks, whereas `step()`/`reset()` already return the raw RGB emulator screen.
+- **Decision:** Pong uses ALE `obs` (`210×160×3` uint8) and Mario uses `obs` (`240×256×3` uint8) returned by `reset`/`step`. MiniGrid uses `env.render()` (`rgb_array`) (full top-down board RGB). Resize inside worker to `(64,64,3)` uint8 via cv2 `INTER_AREA` if available else Pillow `BILINEAR` (Pillow is guaranteed installed). Frame skip `4` (Pong/Mario) / `1` (Maze); for `skip>1`, max-pool uint8 luminance over the last up-to-2 executed raw frames and replicate to 3 channels; rewards summed over executed raw steps.
+- **Verification:** Headless shapes/dtypes verified on smoke probes; worker pixel determinism tests pass on all 3 games. Documented in `docs/protocols/protocol_gar1_pixels_v1.md`.
+
+## D-005 — Pong reduced `UP`/`DOWN` map to ALE `RIGHT`/`LEFT` full actions (indices 2 and 3)
+
+- **Status:** Active (recorded pre-learning experiment).
+- **Context:** Brief requested looking up `['NOOP','FIRE','UP','DOWN']` by name in `env.unwrapped.get_action_meanings()`. On installed `ale-py` 0.12.1, `ALE/Pong-v5` meanings are `['NOOP', 'FIRE', 'RIGHT', 'LEFT', ...]` — `'UP'`/`'DOWN'` do not exist. Naive direct lookup raised `RuntimeError`.
+- **Decision:** Map `NOOP`→0, `FIRE`→1 by name; `UP`→index 2 (ALE `RIGHT`) and `DOWN`→index 3 (ALE `LEFT`) via documented fallback recorded in worker metadata (`resolved_ale_action_names`) and `docs/protocols/protocol_gar1_pixels_v1.md`.
+- **Evidence:** Scorer-only pixel diff after 20 raw steps from same reset: action 2 shifts right-side player paddle to y=34..111 (**up**); action 3 shifts it to y=96..193 (**down**). Reduced A → B → A swap `(2,3)` therefore swaps paddle-up/down cleanly.
+
+## D-006 — MiniGrid fixed layout passes `fixed_layout_seed=12345` on every reset
+
+- **Status:** Active (with known evaluation-diversity caveat).
+- **Context:** MiniGrid 3.3 `env.reset(seed=None)` re-samples a new FourRooms layout (observed 3 distinct `grid.encode()` hashes on consecutive unseeded resets). Also `env.unwrapped.actions` is an `IntEnum` (`left=0, right=1, forward=2`), and default `MiniGrid-FourRooms-v0` has `max_steps=100`.
+- **Decision:** Fixed layout mode calls `env.reset(seed=fixed_layout_seed)` (default `12345`) on **every** reset. `random_per_episode` mode draws reset seeds from scorer `PCG64(seed+200000)`. Action mapping uses `actions['left'].value`, `['right']`, `['forward']` (`[0,1,2]`). Scorer computes `goal_reached = terminated and reward > 0`.
+- **Evidence:** Grid hash identical across 3 fixed-mode resets, changes on ≥2 of 3 random-mode resets (`test_maze_fixed_and_random_layouts`). Scorer BFS probe confirmed goal reward formula: at step 6 reward = `0.946 = 1 - 0.9*6/100`, `terminated=True`, `truncated=False`.
+- **Tradeoff / open caveat:** Because MiniGrid uses one seed for both layout and agent spawn, fixed mode also fixes spawn position across all resets and eval seeds (`7000..7004` produce identical initial states on fixed layout). For Phase D fixed-layout eval diversity, varying spawn while holding grid fixed would require researcher-approved wrapper behavior; not changed silently.
+
+## D-007 — Generalized symmetric eigenproblem via Cholesky whitening in pure torch
+
+- **Status:** Active.
+- **Context:** Spec writes `torch.linalg.eigh(M_delta, M_0 + eps*I)` and `torch.linalg.eigh(S_ctrl, ...)`, but PyTorch's `torch.linalg.eigh` signature is `(A, UPLO='L')` — passing a matrix as arg 2 raises `TypeError`. SciPy is not in the agent environment dependencies.
+- **Decision:** Solve `A v = λ B v` exactly via Cholesky factorization `B = L L^T`: `L_inv = torch.linalg.inv(L)`, `C = L_inv @ A @ L_inv.T` symmetrized, `eigh(C)` → eigenvalues/eigenvectors `W`, back-transform `V = L_inv.T @ W` with unit-normalized columns, sort descending by eigenvalue, transpose to filter rows, canonicalize sign so max-`|.|` element is positive.
+- **Rationale / verification:** Mathematically identical eigenpairs to `scipy.linalg.eigh(A, B)` without adding SciPy dependency or gradient code. Used in all 2000-step warm-up freezes across 27 passing tests and smoke runs.
+
+## D-008 — Deterministic CPU uint8 grayscale quantization so GAR-1 and feature baselines share bit-identical `k_t`
+
+- **Status:** Active.
+- **Context:** GAR-1 initially quantized grayscale on GPU (`rgb_to_gray` on CUDA → round to uint8) while MFEC/CleanKNN converted on CPU in float32. Sub-ULP CPU/GPU differences rounded a few pixels 1 intensity level apart, giving `k_t` drift (~2.7e-4). Warm-up gray stored as uint8 `/255` vs live unquantized float gray would also mismatch freeze vs online feature distributions.
+- **Decision:** Canonicalize grayscale for all warm-up records and all live GAR1/MFEC/CleanKNN features as **CPU float32 `rgb_to_gray` → round/clamp to `uint8` → `/255.0` float32** on the target device. Pass `enc["k"]` directly without redundant re-normalization. Advance short-term traces from current-frame `hf_t`/`hs_t` plus `lens.f_tilde(next_gray_u8)` (never `tracker.encode(next_frame)`'s trace, which would double-apply the next frame into `h_fast`). Reset `prev_f_tilde=None, h_fast=h_slow=0` at freeze boundary and episode end.
+- **Verification:** GAR1 and MFEC `k_t` bit-identical (`torch.equal == True`, max diff `0.0`) on steps 0 and 1 with matching trace state; lens `(F, mu_f, sigma_f)` hashes equal across GAR1, Pure_Scrapbook, MFEC, and CleanKNN on identical shared warm-up files.
+
+## D-009 — Shared warm-up replay before live loop; budgets count post-warm-up live raw frames
+
+- **Status:** Active (recorded before learning experiments).
+- **Context:** Different arms sample different actions during live warm-up, which would give each arm a different frozen lens and unequal early experience. Interleaving warm-up with live stepping also mixes warm-up frames into budget accounting.
+- **Decision:** Runner generates one `results/shared_warmup/<env>_seed<S>.npz` per `(env, seed)` using uniform random actions from scorer `PCG64(seed+300000)` with exact `(rgb, a, r, next_rgb, term, trunc)` episode boundaries. Every feature arm calls `run_shared_warmup(records)` before live env reset (`seed=seed+500000`), replaying lens stats, filter freeze, and one causal warm-up pass into books. `run_shared_warmup` loads arrays once from the `.npz` under `with np.load(...)` (fixing an OOM caused by re-decompressing `NpzFile[key]` 2,000 times). Raw warm-up records are deleted (`None` + `gc.collect()`) immediately after replay. Primary budgets sum scorer `raw_frames_advanced` after warm-up only; raw warm-up frames and decision steps are also logged separately.
+- **Verification:** Shared warm-up file loads in ~0.48 s; lens hashes identical across arms per seed and asserted by `exp.run_matrix.verify_lens_hashes`.
+
+## D-010 — Closed-form multi-evaluation via one deep snapshot per checkpoint; fixed eval RNG seeds
+
+- **Status:** Active.
+- **Context:** Running greedy evaluation inside training must not mutate learned weights, Q, memory sizes, referee noise EMAs, or training RNG streams. Re-creating snapshots per eval episode would reset tie-break episode counters on baselines like Random so all 5 eval episodes drew from the same episode-0 seed.
+- **Decision:** At each checkpoint create **one** `snap = agent.snapshot_for_eval()` in `eval_mode(True)`, evaluate on 5 persistent separate `eval_env` workers at seeds `[7000..7004]`, calling `snap.end_episode()` between episodes to reset short-term traces (and advance per-episode eval seed counters on Random/prior-sample policies). Snapshot seeds `rng_cem` and tie generator to fixed `12345`. Save real observed RGB thumbnails at episode end to `<run_dir>/frames/` for the dashboard.
+- **Verification:** `test_eval_purity.py` hashes full training `state_dict()` before and after 1,000 snapshot eval steps (bit-identical), checks snapshot weights/Q/EMAs unchanged, verifies `torch.load(weights_only=True)` round-trip produces identical actions, and verifies 5,000 further training steps never alter lens hash.
+
+## D-011 — Tidy target indexing and count-bonus formula implemented as given, with explicit notes
+
+- **Status:** Active (boundary-of-authority compliance).
+- **Context:** Two expressions in the architecture brief contain literal quirks:
+  1. Tidy code snippet wrote `q_blend_batch(zb, kb)[1].max(dim=1)`; `q_blend_batch` returns `(q_blend, beta)`, so `[1]` is `beta` (shape `[B]`, `.max(dim=1)` would raise).
+  2. Non-planning count bonus adds scalar `count_bonus_eta / sqrt(N_soft + 1.0)` to `scores`, where `N_soft` is a single scalar soft visit count (not per action), making the term constant across actions.
+- **Decision:** Do **not** redesign given equations silently:
+  1. Use `q_blend_batch(...)[0].max(dim=1).values` (documented resolution of the obvious indexing typo, consistent with warm-up `v_next_max`).
+  2. Implement count bonus formula verbatim (scalar addition, argmax-invariant on non-planning policy) and disclose in `architecture.md` that it has no argmax effect in default config. Leave changes to these as proposals only.
+- **Consequence:** Behavior is faithful and honest; neither quirk is "fixed" into a different algorithm without researcher sign-off.
+
+## D-012 — Quiet Tidy-Up semantics and `total_writes` accounting clarification
+
+- **Status:** Active.
+- **Decision:** Tidy runs in `observe` **after** the current transition's RLS/LSTD/Scrapbook updates when referee triggers it (`STEADY`, `calm_run_len >= h_quiet`, interval elapsed). Merge runs only if memory grew by `>= tidy_min_growth_to_merge` since last tidy. Bellman sweeps compute `v_next_max` for the whole sampled batch **before** writing any `Q` of that round (Jacobi-consistent parallel update). Merges conserve `sum(n)` and `evicted_visits` exactly; `total_writes` remains cumulative historical `learn_transition` calls, so `sum(n[:size]) + evicted_visits == total_writes` holds before cross-note compaction (and across all 50k writes in the unit test) and `<= total_writes` after consolidation reduces note count.
+- **Verification:** `test_memory_integrity.py` (50k writes exact accounting, merge visit conservation, convex Q bounds) and `test_no_backprop.py` pass. On Pong smoke, 4 tidies ran with fixed tensor `data_ptr()`.
+
+## D-013 — Bootstrap and motion-delta rules at episode boundaries
+
+- **Status:** Active.
+- **Decision:** `term_for_boot = 1.0 if terminated else 0.0`, so Bellman targets never bootstrap through `terminated=True` but **do** bootstrap through pure time-limit `truncated=True` when `terminated=False`. `z_next` for the transition uses `build_z(f_tilde_next, f_tilde_t)` (consecutive pair motion delta within the transition); after `observe`, if `terminated or truncated`, `prev_f_tilde` and traces reset so the next episode never computes motion across episodes. Episode `end_episode()` resets short-term traces only and never touches long-term books or referee noise EMAs.
+
+## D-014 — Exact-math throughput optimizations (masked batched KNN, L2 row chunking, single-sync scout)
+
+- **Status:** Active.
+- **Context:** First optimized smoke run measured 78.24 live decisions/sec on Pong GAR1 (target ≥80) with 4 tidy-ups inside the timed loop. Profiling identified per-action `torch.nonzero` CUDA syncs, multiple `.item()` syncs in `learn_transition`, and multi-hundred-MB `[4096, A, size]` temporary tensors during large-batch tidy KNN lookups.
+- **Decision (implementation-only, equations unchanged):**
+  - Compute per-action KNN in one masked (`+inf` on non-matching action) `topk(min(K, size))` pass; non-matching/padded entries receive exact zero kernel weight. Covered flag = first neighbor finite (exact equivalent to `count_a > 0`).
+  - Chunk query rows at `2_000_000 // size` rows so tidy batches fit in L2 cache; single-chunk returns skip final `cat`. Preallocate `_a_arange_3d` once.
+  - `learn_transition` uses GPU tensor `n_old` arithmetic without `.item()` for `n`, and online `observe` runs `memory.scout_transition` before model updates, fusing `(e_sq, lev, d1, beta, finite0, pos0, d0)` into one CPU transfer.
+- **Verification:** Query outputs vs per-action loop max diff `0.0` (including batches crossing chunks); agent with scout vs classic path over 400 steps had `max W diff = 0.0`, `max Q diff = 0.0`, identical `size`. Full 27 tests passed (227.05 s vs 310.19 s pre-optimization) and Pong smoke measured **81.57 dec/s**.
+
+## D-015 — Virtualenv placement on native ext4 with repo symlinks in WSL (gitignore covers symlinks and contents)
+
+- **Status:** Active (environment-specific; default scripts still use in-repo `.venv` on native drives).
+- **Context:** Repo working directory in this container is a 9p mount to Windows `C:\`. `uv` hardlinking from `/root/.cache/uv` fails across filesystems and fell back to full copy of >4 GB CUDA wheels onto 9p (stalled >12 min). Also `git` treats `.venv` symlinks as files, so directory-only ignore rules `.venv/` left symlink entries showing in `git status`.
+- **Decision:** Create venvs on native filesystem (`/root/gar_venvs/.venv{,-gym,-mario}`) via uv `--link-mode hardlink` (~25 s install from cache) and symlink `.venv`, `.venv-gym`, `.venv-mario` in repo root. `env_paths.json` points to standard repo `.venv*/bin/python` paths. `.gitignore` covers `.venv*` and `.venv*/**` (both file/symlink and directory semantics), caches, `.devcontainer/`, `results/*` (keeping `results/.gitkeep`), `*.pt`, `*.npz`, etc. `scripts/setup_envs.sh` accepts `GAR_VENV_HOME` for this case.
+- **Verification:** `git ls-files --others --exclude-standard` returned `0` (clean `git status`); report PNGs/CSVs verified not ignored. Nothing from `.venv*` or `results/` is committed.
+
+## D-016 — Centralize human-readable records under `docs/`
+
+- **Status:** Active.
+- **Context:** Initial scaffold placed `ARCHITECTURE.md`, `protocol_gar1_pixels_v1.md`, and `reports/` at repo root. Researcher requested a senior-engineer layout with one clean documentation tree covering decisions and experiment results.
+- **Decision:** Keep root front-door `README.md` plus code/data directories (`gar/`, `envs/`, `baselines/`, `exp/`, `configs/`, `tests/`, `scripts/`, git-ignored `results/`). Put all durable documents under `docs/`:
+  - `docs/architecture.md` (moved from root `ARCHITECTURE.md`),
+  - `docs/protocols/protocol_gar1_pixels_v1.md` (moved pre-registered v1 file; filename/version preserved),
+  - `docs/decisions.md` (this log),
+  - `docs/experiments/README.md` (experiment registry) and one self-contained folder per phase (`docs/experiments/phase-a/{report.md,smoke.png,smoke_summary.csv}`), plus `docs/templates/` for future reports.
+  Move `scripts/plot_phase_a.py` to `exp/plot_phase_a.py` and point outputs at `docs/experiments/phase-a/`. Add `pyproject.toml` with pytest `testpaths` and marker registration. Remove empty legacy `reports/` folder.
+- **Rationale / non-goals:** Zero equations or experimental numbers changed by the move; commit hashes in the Phase A report are updated to explain original vs moved paths for full provenance.
+
+## Future proposals (NOT enabled in default GAR-1)
+
+Ideas below are **not implemented as defaults**; they are recorded only as candidates requiring explicit researcher approval before any experiment:
+
+- Per-action soft visit count bonus (replacing scalar `N_soft` in count bonus so exploration bonus differentiates actions). Default GAR-1 untouched.
+- Fixed-layout Maze evaluation that randomizes agent start orientation/position while keeping room/wall grid hash fixed (would give 5 genuinely distinct eval trajectories in fixed layout). Requires wrapper-level decision on `env.reset(seed=...)` + post-reset placement without touching grid — test grid hash explicitly before adoption.

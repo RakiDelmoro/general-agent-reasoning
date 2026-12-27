@@ -1,0 +1,6 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "mario: tests requiring the Python 3.13 Mario worker venv",
+  "slow: multi-agent warm-up integration tests",
+]

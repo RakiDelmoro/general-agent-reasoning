@@ -1,76 +1,82 @@
-# GAR — General Agent Reasoning Research Environment
+# GAR — General Agent Reasoning
 
-This repository is a **dedicated scientific research environment** for one given research goal and one given architecture: **GAR-1**. It is not a general-purpose RL library or a demo collection.
+Research environment for investigating **GAR-1**, a given non-backpropagating, closed-form architecture (episodic memory + RLS/LSTD prediction + surprise/event controller), on online raw-pixel streams.
 
-## Research goal
+This repository is a **scientific research environment**, not a general-purpose RL library. GAR-1's default equations and mechanisms are fixed by the researcher; module changes happen only through pre-declared ablation switches or separately named frozen configs.
 
-Investigate whether an agent built strictly from non-backpropagating, closed-form mechanisms — fast episodic memory plus recursive least-squares prediction, modulated by a surprise/event controller — can:
-
-1. learn online from raw visual streams (64×64 RGB pixels and scalar reward only, batch size 1, random initialization, no raw-experience replay after lens warm-up);
-2. be sample-efficient at small-to-moderate frame budgets relative to MFEC and simple/null baselines;
-3. adapt quickly to hidden A → B → A dynamics changes without catastrophic forgetting;
-4. distinguish true surprise ("confident and wrong — rules may have changed") from mere novelty ("never seen this — explore normally"), and consolidate memory during quiet periods without spending environment frames;
-5. identify honestly which modules causally contribute, through on/off ablations and fair baselines with no hidden helpers.
-
-## Given architecture: GAR-1
-
-GAR-1 is fixed by the researcher. Its equations, memory rules, surprise formula, confidence/trust blending, and action rule are not redesigned silently. Experimental variants must live behind explicit off-by-default switches or separately named variant YAMLs and be reported as proposals.
+## Architecture overview
 
 ```mermaid
 flowchart LR
-  P["64x64x3 uint8 RGB + scalar reward + term/trunc"] --> L["1. Sensory Lens<br/>gray + 8x8 patches -> frozen PCA/GED filters<br/>z_t and unit key k_t"]
-  L --> S["2. Scrapbook<br/><=20,000 preallocated notes<br/>k-NN + 1-step Bellman backups<br/>merge + LRU + dedup"]
-  L --> R["3. Rule Book<br/>per-action RLS transition/reward model<br/>recursive LSTD(0) state value"]
-  L --> E["4. Surprise Referee<br/>pre-update error + confidence gate<br/>Steady / Surprise / Chapter tags / Tidy-Up"]
-  S --> A["5. Action Reasoning<br/>trust-blended Q, optional CEM rollouts<br/>eps + soft count exploration"]
+  P["64x64x3 uint8 RGB<br/>+ scalar reward + term/trunc"] --> L["1. Sensory Lens<br/>gray + 8x8 patches<br/>frozen PCA / generalized-eigen filters"]
+  L --> S["2. Scrapbook<br/><=20,000 preallocated notes<br/>k-NN + 1-step Bellman backups<br/>merge + LRU dedup"]
+  L --> R["3. Rule Book<br/>per-action RLS transition/reward<br/>recursive LSTD(0) state value"]
+  L --> E["4. Surprise Referee<br/>pre-update error + confidence gate<br/>Steady / Surprise / Tidy-Up"]
+  S --> A["5. Action Reasoning<br/>trust-blended Q, optional CEM<br/>eps + count exploration"]
   R --> A
   E --> R
   E --> S
-  A -->|action| ENV["Worker subprocess env"]
+  A -->|action| W["Isolated env worker process"]
 ```
 
 ## Non-negotiable rules
 
-- **No backpropagation anywhere in the agent:** no `.backward()`, autograd, optimizers, `nn.Parameter`, or `requires_grad=True`. No pre-trained weights or learned encoders.
-- **Strict sensory firewall:** agents receive only `rgb` (uint8, 64×64×3), scalar `reward`, `terminated`, and `truncated`. Never `info`, RAM, coordinates, switch times, layout IDs, or episode numbers.
-- **Bounded, preallocated memory:** Scrapbook ≤ 20,000 notes; Rule Book matrices are fixed size; raw warm-up records are deleted immediately after lens freeze and replay.
-- **Guess first, learn second:** predictions, confidence, and surprise scoring at step *t* use pre-update state.
-- **Pure evaluation:** greedy evaluation runs on a deep-copied `eval_mode(True)` snapshot in a separate `eval_env` worker process — zero learning, zero memory writes, `eps=0`, count bonus off, traces reset per episode.
-- **Fair comparisons:** identical post-warm-up raw-frame budgets, shared bit-identical frozen lenses per `(env, seed)`, validation seeds for tuning only, test seeds untouched until frozen config. Failed runs are marked invalid or archived, never silently overwritten.
+- **No backpropagation or learned encoders:** no gradients, optimizers, `nn.Parameter`, pre-trained weights, or game-specific heuristics inside `gar/` or baselines.
+- **Strict sensory firewall:** agents receive only `rgb` (uint8 `64×64×3`), scalar `reward`, `terminated`, `truncated`. Never `info`, RAM, coordinates, switch times, or layout IDs.
+- **Bounded memory:** Scrapbook ≤ 20,000 notes in fixed `data_ptr()` tensors; fixed-size Rule Book matrices; raw warm-up frames deleted immediately after lens freeze.
+- **Guess before learn; pure evaluation:** step-*t* surprise and predictions use pre-update state; greedy evaluation runs on an isolated deep-copied snapshot in separate eval workers.
+- **Fair comparisons & honest reporting:** identical post-warm-up raw-frame budgets, shared bit-identical lens per `(env, seed)`, validation seeds for tuning only, failed runs archived/marked invalid (never silently overwritten).
 
-## Repository map
+## Repository layout
 
-- `ARCHITECTURE.md` — exact GAR-1 equations, shapes, defaults, and switches (kept in sync with `gar/core/`).
-- `protocol_gar1_pixels_v1.md` — pre-registered hypotheses H1–H5, budgets, baselines, and kill rules.
-- `gar/core/` — environment-agnostic GAR-1 implementation.
-- `envs/` — isolated worker subprocesses, localhost TCP length-prefixed protocol (each worker runs under its own venv interpreter), wrappers, and switch machinery.
-- `baselines/` — MFEC, CleanKNN_HC, Random, and fixed-prior baselines.
-- `exp/` — single-run runner with resume, sequential matrix runner, calibration, and dashboard.
-- `tests/` — unit, firewall, evaluation-purity, and worker lifecycle tests.
-- `reports/` — phase-gate reports and small plots from logged data.
-- `results/` — git-ignored raw logs, configs, hashes, and checkpoints.
-
-## Environments and reproduction
-
-Three isolated interpreters are recorded in the local, git-ignored `env_paths.json` (created by `scripts/setup_envs.sh` or `scripts/setup_envs.ps1`):
-
-- **Agent** (`.venv` or existing working CUDA PyTorch ≥ cu128): PyTorch, NumPy, PyYAML, pytest, matplotlib, psutil, Pillow. Never imports `gymnasium`.
-- **Pong + Maze** (`.venv-gym`): `gymnasium>=1.0`, `ale-py>=0.9` (bundled ROMs), `minigrid`, Pillow.
-- **Mario** (`.venv-mario`, Python 3.13): `gym-super-mario-bros==9.1.0`, `nes-py==9.0.1` binary wheels only.
-
-Quick checks:
-
-```bash
-python -m pytest -q -m "not mario"
-python -m exp.run_train --env pong --arm GAR1 --schedule stationary --seed 0 --budget 5000
+```text
+configs/                 # gar1_default.yaml, frozen configs, per-arm override YAMLs
+gar/core/                # environment-agnostic GAR-1 implementation (pure tensors, @torch.no_grad)
+envs/                    # worker server/client (localhost TCP), wrappers, game worker factories
+baselines/               # MFEC, CleanKNN_HC, Random, RunRightPrior variants
+exp/                     # run_train, run_matrix, calibrate, dashboard, smoke & plot scripts
+tests/                   # unit, firewall, eval-purity, and subprocess worker tests
+scripts/                 # cross-platform venv setup scripts (Linux/WSL bash, Windows PowerShell)
+docs/                    # ALL documentation, decisions, protocols, and experiment results
+  architecture.md        # exact GAR-1 equations, shapes, defaults, switches (synced with gar/core)
+  decisions.md           # decision log (context -> decision -> rationale -> evidence)
+  protocols/             # pre-registered protocols (v1 ...); never edited silently after data
+  experiments/           # experiment index + one self-contained folder per phase (report, plots, CSVs)
+  templates/             # report template for future phase gates
+results/                 # git-ignored raw runs, checkpoints, logs, shared warm-ups
 ```
 
-## Research phase status
+## Documentation and results entry points
 
-- **Phase A** — scaffold, workers, exact GAR-1, baselines, unit tests (27 passed, 0 skipped, Mario included), and smoke benchmarks on Pong, Maze, and Mario: **complete — gate passed; see [`reports/phase_a_report.md`](reports/phase_a_report.md)**. Repository is stopped at the Phase A gate awaiting researcher approval.
-- Phase B (validation-only calibration and freeze) — pending gate approval.
-- Phases C–E (Pong main comparisons, Maze ablations/H3, Mario stress test) — not started; this repository does not auto-proceed past phase gates without explicit instruction.
+| Document | Contents |
+|---|---|
+| [docs/README.md](docs/README.md) | Documentation map and conventions |
+| [docs/architecture.md](docs/architecture.md) | Exact math, tensor shapes, defaults, and switch meanings |
+| [docs/decisions.md](docs/decisions.md) | Engineering & experimental decisions with rationale and evidence |
+| [docs/protocols/protocol_gar1_pixels_v1.md](docs/protocols/protocol_gar1_pixels_v1.md) | Pre-registered hypotheses H1–H5, budgets, baselines, kill rules |
+| [docs/experiments/README.md](docs/experiments/README.md) | Experiment registry and links to phase results |
+| [docs/experiments/phase-a/report.md](docs/experiments/phase-a/report.md) | **Latest report — Phase A** |
 
-## Reports
+## Environments and quickstart
 
-- Phase A: [`reports/phase_a_report.md`](reports/phase_a_report.md)
+Three isolated interpreters are configured by setup scripts and recorded in local, git-ignored `env_paths.json`:
+
+- **Agent** (`.venv` or existing working CUDA PyTorch cu128+): PyTorch, NumPy, PyYAML, pytest, matplotlib, psutil, Pillow — never imports `gymnasium`.
+- **Pong + Maze** (`.venv-gym`): `gymnasium>=1.0`, `ale-py>=0.9` (bundled ROMs), `minigrid`, Pillow.
+- **Mario** (`.venv-mario`, Python 3.13): `gym-super-mario-bros==9.1.0`, `nes-py==9.0.1` installed with binary wheels only.
+
+```bash
+# Setup (on WSL with repo on a slow 9p mount, GAR_VENV_HOME=/root/gar_venvs keeps venvs on native ext4)
+bash scripts/setup_envs.sh              # Linux/WSL
+# powershell scripts/setup_envs.ps1      # Windows
+
+# Full unit, firewall, purity, and worker tests (including Mario)
+.venv/bin/python -m pytest tests/ -v --tb=short
+# Faster non-Mario subset:
+.venv/bin/python -m pytest tests/ -q -m "not mario"
+
+# Live dashboard from logged files only (auto-refreshes every 30s when opened)
+.venv/bin/python -m exp.dashboard --out results/dashboard.html
+```
+
+Never push to GitHub or alter remotes without explicit researcher instruction.
