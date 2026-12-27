@@ -278,6 +278,9 @@ class DashboardData:
                 lens_groups.setdefault(wsha[:12], set()).add(str(lsha))
         lens_check = {"n_warmup_groups_checked": len(lens_groups), "all_consistent": all(len(v) == 1 for v in lens_groups.values())}
 
+        if matrix and "started_at_epoch" in matrix:
+            matrix = {**matrix, "elapsed_min": round((time.time() - float(matrix["started_at_epoch"])) / 60.0, 2)}
+
         return {
             "server_time": time.strftime("%H:%M:%S"), "active_run_id": active_run_id,
             "schedule_view": target_schedule, "matrix": matrix, "runs": run_summaries,
@@ -291,7 +294,7 @@ HTML_PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <title>GAR-1 Live Pong Dashboard</title>
 <style>
-:root { --bg:#0f1419; --card:#18212b; --border:#2b3847; --fg:#e6edf3; --muted:#9aa7b4; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
+:root { color-scheme: dark; --bg:#0f1419; --card:#18212b; --border:#2b3847; --fg:#e6edf3; --muted:#9aa7b4; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
 * { box-sizing: border-box; }
 body { margin:0; padding:18px 24px; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; font-size:14px; }
 h1 { font-size:22px; margin:0 0 4px 0; }
@@ -323,7 +326,8 @@ tr.clickable { cursor:pointer; }
 tr.clickable:hover { background:rgba(88,166,255,0.07); }
 .act-chip { display:inline-block; min-width:52px; text-align:center; padding:2px 5px; margin:1px; border-radius:4px; background:#233041; font-size:11px; }
 select, label.chk { background:#111923; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-size:13px; }
-select { min-width:320px; }
+select { min-width:360px; background-color:#111923 !important; color:#e6edf3 !important; }
+select option { background-color:#111923; color:#e6edf3; }
 .bar { height:10px; background:#0d131a; border-radius:6px; overflow:hidden; border:1px solid var(--border); }
 .bar > div { height:100%; background:var(--accent); }
 </style>
@@ -374,15 +378,13 @@ select { min-width:320px; }
     <button id="btnStat" class="chk" style="cursor:pointer">Curve schedule: stationary</button>
     <span class="muted" id="selMeta"></span>
   </div>
-  <div class="row">
-    <div class="grow" style="flex:1.1 1 420px">
-      <h3>Greedy return by budget checkpoint (selected run)</h3>
-      <table id="budgetTable"></table>
-    </div>
-    <div class="grow" style="flex:1.2 1 480px">
-      <h3>Surprise meter s_fast + Surprise spans (pink) + scorer-only switch lines (orange, NEVER given to agent)</h3>
-      <div id="sfastSvg"></div>
-    </div>
+  <div style="margin-bottom:14px;overflow-x:auto">
+    <h3>Greedy return by budget checkpoint (selected run)</h3>
+    <table id="budgetTable"></table>
+  </div>
+  <div>
+    <h3>Surprise meter s_fast + Surprise spans (pink) + scorer-only switch lines (orange, NEVER given to agent)</h3>
+    <div id="sfastSvg"></div>
   </div>
 </div>
 
@@ -540,7 +542,7 @@ async function poll(){
         const la = lv.last_action;
         document.getElementById("trainAct").textContent = "Action: " + (names[la] || la);
         const isSur = lv.mode===1;
-        document.getElementById("trainRegime").innerHTML = (isSur?`<span class="badge b-sur">SURPRISE MODE</span>`:`<span class="badge b-muted">STEADY MODE</span>`) +
+        document.getElementById("trainRegime").innerHTML = (isSur?`<span class="badge b-sur">SURPRISE MODE</span>`:`<span class="badge b-muted">STEADY MODE</span>`) + ` ` +
           (lv.scorer_perm_id ? `<span class="badge b-warn">Scorer regime B: UP/DOWN swapped (never told to agent)</span>` : `<span class="badge b-muted">Scorer regime A: normal controls</span>`);
         document.getElementById("trainKV").innerHTML = `
           <div><span class="lbl">Post-warm-up raw frames</span><span class="val">${Number(lv.live_raw_frames).toLocaleString()}</span></div>
@@ -592,7 +594,7 @@ async function poll(){
         .map(w=>({x:Number(w.raw), label:Number(w.pid)>0?"swap ON (UP↔DOWN)":"restore A"}));
       // include initial line too lightly omitted; show true switches only
       document.getElementById("sfastSvg").innerHTML = linePlotSVG((s.sfast||[]).map(p=>[Number(p[0]),Number(p[1])]), {
-        w:560,h:215,color:"#58a6ff",spans:spans,vlines:vl,ylines:[
+        w:860,h:220,ymin:0,color:"#58a6ff",spans:spans,vlines:vl,ylines:[
           ...(s.open_thresh?[{y:Number(s.open_thresh),color:"#f85149",label:"open"}]:[]),
           ...(s.close_thresh?[{y:Number(s.close_thresh),color:"#d29922",label:"close"}]:[]),
         ]
