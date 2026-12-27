@@ -431,13 +431,28 @@ def main() -> int:
 
     if len(summaries) != len(runs_spec):
         raise RuntimeError(f"Only {len(summaries)}/{len(runs_spec)} probe streams completed")
-    # End-to-end divergence invariant: matched stationary and ABA series MUST differ after t1.
-    for seed in (101, 102):
-        st_p = next(s for s in summaries if s["tag"] == f"default_stat_s{seed}")
-        ab_p = next(s for s in summaries if s["tag"] == f"default_aba_s{seed}")
-        assert st_p["window_post_4500"]["e_sq_online_mean"] != ab_p["window_post_4500"]["e_sq_online_mean"] or (
-            abs(st_p["window_post_4500"]["train_mean_step_reward"] - ab_p["window_post_4500"]["train_mean_step_reward"]) > 0
-        ), f"Stationary and ABA streams did not diverge for seed {seed} (schedule bug regression)"
+    # End-to-end divergence invariant: matched stationary and ABA series that exist in
+    # runs_spec MUST be pre-switch identical and post-switch divergent on raw arrays.
+    tags_present = {s["tag"] for s in summaries}
+    for prefix in ("default", "g3"):
+        for seed in (101, 102):
+            st_tag, ab_tag = f"{prefix}_stat_s{seed}", f"{prefix}_aba_s{seed}"
+            if st_tag not in tags_present or ab_tag not in tags_present:
+                continue
+            st_m = next(s for s in summaries if s["tag"] == st_tag)
+            ab_m = next(s for s in summaries if s["tag"] == ab_tag)
+            assert len(st_m["perm_change_log"]) == 1 and st_m["perm_change_log"][0]["perm"] == PERM_A
+            assert [x["perm_id_returned"] for x in ab_m["perm_change_log"]] == [0, 1]
+            t1_idx = int(ab_m["t1_total_dec"]) - 2000
+            zst = np.load(out_dir / f"{st_tag}_seed{seed}.npz")
+            zab = np.load(out_dir / f"{ab_tag}_seed{seed}.npz")
+            cols = list(zst["cols"])
+            S, A = zst["arr"], zab["arr"]
+            ai, ei = cols.index("a_t"), cols.index("e_sq_online")
+            assert int((S[:t1_idx, ai] != A[:t1_idx, ai]).sum()) == 0, f"Pre-switch diverged: {prefix} s{seed}"
+            assert int((S[t1_idx:t1_idx+4500, ei] != A[t1_idx:t1_idx+4500, ei]).sum()) > 1000, (
+                f"Post-switch did NOT diverge: {prefix} s{seed}"
+            )
 
     all_out = {
         "elapsed_min": (time.perf_counter() - t_start) / 60.0,

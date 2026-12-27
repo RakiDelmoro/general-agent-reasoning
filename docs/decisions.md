@@ -150,9 +150,24 @@ Format: each decision records **Context → Decision → Rationale / tradeoff �
   - Kept `configs/gar1_v1_frozen.yaml` **byte-identical** (never edit frozen configs or selection rules post hoc). Reported BOTH the literal mechanical label and the substantive negative H2 interpretation prominently at the top of `docs/experiments/phase-b/report.md`, leaving Phase C go/no-go to researcher.
 - **Verification:** Frozen SHA verified twice after run and plotting (`8353b4c5…`); default YAML SHA unchanged (`23604cee…`); strict `load_config` round-trip asserted; plots generated solely from logged `.npz` and run JSONs via `experiments/plot_phase_b.py`.
 
+## D-019 — Validation-only Pong diagnosis and bug-fix provenance before Phase C (2026-12-27)
+- **Status:** accepted (diagnosis complete, validation seeds only; default GAR-1 and frozen configs unchanged).
+- **Context:** Researcher asked for diagnosis after Phase B showed stationary false surprise far above 2% and mechanical grid selection that lacked substantive support.
+- **Decision / action:**
+  - All diagnosis ran exclusively on validation seeds `101` and `102` (hard `assert_validation_seeds` guard), with read-only `ProbeGAR1` instrumentation proven bit-identical to `GAR1` in `tests/test_diagnose_probe.py`. `gar/core/` and `configs/gar1_v1_frozen.yaml` untouched (SHA-256 `8353b4c582b042088703ea63fe042bf191e5f134f9182365c55247a3fa897d3d`).
+  - Iteration 2 of `diagnose_pong.py` had an unconditional schedule bug (`vs` created for all streams and gated by `if vs is not None`), caught by checking pre/post-switch divergence. Its outputs were archived in `results/pong_diagnostics/iter2_vs_bug_archive/` (never deleted) and excluded; Phase B `calibrate.py` was audited and confirmed unaffected.
+  - Iteration 3 (`88abe43` pre-launch commit + post-run summary-key fix) produced 6 verified streams with exact `perm_change_log`, 0 pre-switch action differences vs matched stationary runs, and >4,490/4,500 post-switch `e_sq` divergences. All conclusions come from Iteration 3 (`docs/experiments/phase-b/diagnosis_report.md`).
+- **Key findings:**
+  - Stationary false surprise (6–9.4% mode time) comes from rare long rallies (~16% of steps at 40+ steps after last point have 5–15× higher `e_sq` than the ~84% serve-phase steps that dominate `noise2`).
+  - Confidence gate (`conf_rb = EMA_lev/lev`) sits at ~0.97–0.99 (>0.5 on 97–99% of steps), letting 77–81% of stationary alarms pass.
+  - True UP↔DOWN swap collapses counterfactual UP/DOWN direction accuracy from 71–78% to 25–37% immediately, but `s_fast` mostly stays below 2.5 (no reliable opening). Recovery to ~70% happens in ~1,000–3,000 steps on BOTH Surprise ON and Surprise OFF (`open_thresh=9.51`) streams because steady RLS (`lambda=0.999`) updates continuously.
+  - Greedy returns at ~35–41k raw frames are `-21` (0 pts scored) or `-20` (1 pt scored) across all 36 eval episodes; Surprise ON and Surprise OFF are indistinguishable.
+- **Consequences:** H2 on global `e_sq/noise2` surprise is predicted by validation evidence to be unhelpful on Pong. Researcher chooses between Option A (run Phase C as pre-registered to test H1 at 100k/250k and formally score H2 on test seeds) vs an explicitly approved default-OFF variant exploration (Option B/C) before entering test seeds. Any new surprise formula requires an explicit researcher-approved default-OFF variant config/switch; no silent default change is permitted.
+
 ## Future proposals (NOT enabled in default GAR-1)
 
 Ideas below are **not implemented as defaults**; they are recorded only as candidates requiring explicit researcher approval before any experiment:
 
 - Per-action soft visit count bonus (replacing scalar `N_soft` in count bonus so exploration bonus differentiates actions). Default GAR-1 untouched.
 - Fixed-layout Maze evaluation that randomizes agent start orientation/position while keeping room/wall grid hash fixed (would give 5 genuinely distinct eval trajectories in fixed layout). Requires wrapper-level decision on `env.reset(seed=...)` + post-reset placement without touching grid — test grid hash explicitly before adoption.
+
