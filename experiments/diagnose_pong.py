@@ -227,23 +227,36 @@ def summarize_window(arr: np.ndarray, cols: list[str], sl: slice, open_thresh: f
     return out
 
 
+def select_stream_perm(schedule: str, vs, total_dec: int, action_dim: int) -> list[int]:
+    """Pure schedule selector: stationary NEVER swaps regardless of vs object."""
+    if schedule == "stationary" or vs is None:
+        return list(range(action_dim))
+    if schedule != "val_aba":
+        raise ValueError(f"Unknown probe schedule: {schedule}")
+    perm, _ = vs.perm_at(int(total_dec), action_dim)
+    return perm
+
+
 def run_probe_stream(cfg: dict, seed: int, schedule: str, n_post_warm: int, device: str,
                      warm: list, out_dir: Path, tag: str, live_time_budget_s: float = 600.0) -> dict:
     assert_validation_seeds([seed])
     set_global_seeds(seed)
     env_cfg = dict(cfg["env"])
     env_cfg["frame_skip"] = 4
-    vs = ValidationABASchedule(seed)
-    t1 = vs.t1 if schedule == "val_aba" else None
+    ref_t1 = ValidationABASchedule(seed).t1  # reference index for window alignment / W clone only
+    vs = ValidationABASchedule(seed) if schedule == "val_aba" else None
+    t1 = ref_t1 if vs is not None else None
     client = WorkerClient("pong", config=env_cfg, timeout=120.0)
     eval_envs = []
     try:
         agent = ProbeGAR1(cfg, action_dim=int(client.metadata["action_dim"]), device=device, seed=seed,
-                          max_steps=n_post_warm, t1_step=t1)
+                          max_steps=n_post_warm, t1_step=ref_t1)
         agent.run_shared_warmup(warm)
         lens_h0 = str(agent.frozen_lens_hash)
         cur_perm = list(PERM_A)
-        client.set_perm(cur_perm)
+        pid0 = int(client.set_perm(cur_perm))
+        perm_change_log = [{"kind": "init", "post_warm_step": 0, "total_dec": int(agent.decision_count),
+                            "perm": list(cur_perm), "perm_id_returned": pid0}]
         r = client.reset(seed=int(seed) + 500000)
         obs = r["agent"]["rgb"]
         t0 = time.perf_counter()
@@ -257,9 +270,12 @@ def run_probe_stream(cfg: dict, seed: int, schedule: str, n_post_warm: int, devi
                 time_trunc = True
                 break
             total_dec = int(agent.decision_count)
-            perm, _ = (vs.perm_at(total_dec, agent.action_dim) if vs is not None else (list(PERM_A), 0))
+            perm = select_stream_perm(schedule, vs, total_dec, agent.action_dim)
             if perm != cur_perm:
-                client.set_perm(perm)
+                pid = int(client.set_perm(perm))
+                perm_change_log.append({"kind": "switch", "post_warm_step": int(steps_done),
+                                        "total_dec": int(total_dec), "perm": list(perm),
+                                        "perm_id_returned": pid})
                 cur_perm = list(perm)
             a = int(agent.act(obs))
             st = client.step(a)
@@ -290,8 +306,22 @@ def run_probe_stream(cfg: dict, seed: int, schedule: str, n_post_warm: int, devi
         eval_rows.extend(greedy_eval_perm(agent, PERM_A, eval_envs, env_cfg, 3, 20000, "end_permA"))
         eval_rows.extend(greedy_eval_perm(agent, PERM_B, eval_envs, env_cfg, 3, 20000, "end_permB"))
 
-        # Window slices in post-warm-up step coordinates: switch is at post-warm-up index t1-2000.
-        sw_idx = (t1 - 2000) if t1 is not None else (n_post_warm // 2)
+        # Runtime permutation integrity assertions (hard fail if schedule misapplied).
+        if schedule == "stationary":
+            assert all(e["kind"] == "init" for e in perm_change_log), (
+                f"Stationary stream applied a switch: {perm_change_log}"
+            )
+            assert all(e["perm_id_returned"] == 0 for e in perm_change_log), (
+                f"Stationary worker reported non-identity perm_id: {perm_change_log}"
+            )
+        elif schedule == "val_aba":
+            sw_entries = [e for e in perm_change_log if e["kind"] == "switch"]
+            assert sw_entries and sw_entries[0]["total_dec"] == ref_t1 and sw_entries[0]["perm_id_returned"] == 1, (
+                f"A->B stream did not switch at expected t1={ref_t1}: {perm_change_log}"
+            )
+
+        # Window slices in post-warm-up step coordinates: switch index = ref_t1 - 2000 on both schedules.
+        sw_idx = int(ref_t1 - 2000)
         pre_sl = slice(max(0, sw_idx - 4000), sw_idx)
         post_sl = slice(sw_idx, min(steps_done, sw_idx + 4500))
         open_t = float(cfg["referee"]["open_thresh"])
@@ -299,7 +329,8 @@ def run_probe_stream(cfg: dict, seed: int, schedule: str, n_post_warm: int, devi
             "tag": tag, "seed": int(seed), "schedule": schedule, "steps_done": int(steps_done),
             "raw_live_frames": int(raw_live), "live_wall_s": float(live_s),
             "live_dec_s": float(steps_done / live_s) if live_s else 0.0,
-            "time_truncated": bool(time_trunc), "t1_total_dec": t1, "switch_post_warm_idx": int(sw_idx),
+            "time_truncated": bool(time_trunc), "t1_total_dec": t1, "ref_t1_total_dec": ref_t1,
+            "switch_post_warm_idx": int(sw_idx), "perm_change_log": perm_change_log,
             "lens_hash_unchanged": lens_h0 == str(agent.frozen_lens_hash),
             "surprise_openings_total": int(agent.surprise_openings),
             "mean_train_ep_return": float(np.mean(ep_rets)) if ep_rets else None,
@@ -381,7 +412,7 @@ def main() -> int:
         if (time.perf_counter() - t_start) > 29 * 60 - 260:
             log({"event": "skip_remaining_by_hard_cap", "tag": tag})
             continue
-        jp = out_dir / f"{tag}.json"
+        jp = out_dir / f"{tag}_seed{seed}.json"
         if seed not in warm_cache:
             warm, _, _, _ = load_or_generate_shared_warmup("pong", env_cfg, seed, REPO_ROOT / "results")
             warm_cache[seed] = warm
@@ -397,6 +428,16 @@ def main() -> int:
                 "greedy_A": s["greedy_end_permA_mean"], "greedy_B": s["greedy_end_permB_mean"],
             })
         summaries.append(s)
+
+    if len(summaries) != len(runs_spec):
+        raise RuntimeError(f"Only {len(summaries)}/{len(runs_spec)} probe streams completed")
+    # End-to-end divergence invariant: matched stationary and ABA series MUST differ after t1.
+    for seed in (101, 102):
+        st_p = next(s for s in summaries if s["tag"] == f"default_stat_s{seed}")
+        ab_p = next(s for s in summaries if s["tag"] == f"default_aba_s{seed}")
+        assert st_p["window_post_4500"]["e_sq_online_mean"] != ab_p["window_post_4500"]["e_sq_online_mean"] or (
+            abs(st_p["window_post_4500"]["train_mean_step_reward"] - ab_p["window_post_4500"]["train_mean_step_reward"]) > 0
+        ), f"Stationary and ABA streams did not diverge for seed {seed} (schedule bug regression)"
 
     all_out = {
         "elapsed_min": (time.perf_counter() - t_start) / 60.0,

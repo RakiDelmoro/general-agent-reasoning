@@ -4,7 +4,8 @@ import torch
 
 from gar.core.config import default_config
 from experiments.calibrate import assert_validation_seeds
-from experiments.diagnose_pong import ProbeGAR1
+from experiments.diagnose_pong import ProbeGAR1, select_stream_perm
+from experiments.calibrate import ValidationABASchedule
 from gar.core.agent import GAR1
 
 
@@ -54,3 +55,11 @@ def test_probe_is_bit_identical_and_asserts_test_seed_refusal():
         if term:
             a_plain.end_episode()
             a_probe.end_episode()
+
+
+def test_select_stream_perm_stationary_never_swaps():
+    vs = ValidationABASchedule(101)
+    assert select_stream_perm("stationary", None, vs.t1 + 500, 4) == [0, 1, 2, 3]
+    assert select_stream_perm("stationary", vs, vs.t1 + 500, 4) == [0, 1, 2, 3]
+    assert select_stream_perm("val_aba", vs, vs.t1 - 1, 4) == [0, 1, 2, 3]
+    assert select_stream_perm("val_aba", vs, vs.t1, 4) == [0, 1, 3, 2]
