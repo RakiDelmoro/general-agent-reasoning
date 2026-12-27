@@ -245,7 +245,7 @@ def run_matrix_cells(cells: list[dict], wall_cap_min: float, per_cell_cap_min: f
         summary = json.loads(sp.read_text()) if sp.exists() else {}
         if timed_out:
             c["status"] = "cap_interrupted_resumable" if (rd / "last.ckpt.pt").exists() else "failed_timeout"
-            (rd / "INVALID_REASON.txt").write_text(
+            (rd / "CAP_INTERRUPTED.txt").write_text(
                 f"Interrupted by per-cell/overall wall-clock cap after {c['elapsed_cell_min']} min. "
                 f"Checkpoints and logged completed eval budgets are preserved; resume via --resume or re-running run_phase_c.py. "
                 f"Never silently overwritten.\n",
