@@ -1,0 +1,104 @@
+experiment:
+  name: gar1_default
+  seed: 0
+  validation_seeds: [101, 102, 103]
+  test_seeds: [0, 1, 2, 3, 4]
+  device: cuda
+  dtype: float32
+  parallel: 1
+
+lens:
+  image_size: 64
+  patch_size: 8
+  stride: 4
+  n_static: 8
+  n_dyn: 8
+  warmup_steps: 2000
+  freeze_clip: 5.0
+  use_ctrl_filters: false
+  use_rhythm_traces: false
+  use_cycle_tags: false
+  cycle_tag_scale: 0.1
+
+memory:
+  max_notes: 20000
+  k_neighbors: 10
+  sigma_k: 0.15
+  gamma: 0.95
+  alpha_steady: 0.1
+  alpha_surprise: 0.3
+  merge_dist: 0.002
+  use_recency_weight: false
+  recency_tau: 20000
+
+model:
+  use_rulebook: true
+  rls_lambda_steady: 0.999
+  rls_lambda_surprise: 0.995
+  rls_ridge_init: 1.0
+  lstd_gamma: 0.95
+  lstd_lambda: 0.999
+  lstd_ridge: 1.0
+  lstd_solve_every: 50
+  use_rff_lift: false
+  use_cov_inflate: false
+  cov_inflate_q: 0.0
+
+referee:
+  use_surprise_plasticity: true
+  use_chapter_tags: false
+  use_consolidation: true
+  confidence_gate_in_referee: true
+  noise_ema: 0.999
+  s_fast_alpha: 0.2
+  open_thresh: 2.5
+  close_thresh: 1.4
+  h_on: 5
+  h_off: 10
+  h_seg: 25
+  chapter_cooldown: 50
+  conf_thresh: 0.5
+  tau_conf_d: 0.05
+  h_quiet: 200
+  tidy_min_interval: 1000
+  tidy_min_growth_to_merge: 500
+  tidy_rounds: 4
+  tidy_batch: 4096
+  tidy_alpha: 0.2
+  grace_steps_after_warmup: 50
+
+policy:
+  use_memory: true
+  use_trust_blend: true
+  force_beta: null
+  beta_fixed: 0.5
+  tau_close: 0.1
+  use_agreement_trust: false
+  tau_agree: 1.0
+  use_planning: false
+  plan_n: 64
+  plan_horizon: 8
+  plan_iters: 2
+  plan_elites: 8
+  plan_discount: 0.95
+  plan_first_q_weight: 0.0
+  use_count_bonus: true
+  count_bonus_eta: 0.05
+  sigma_visit: 0.1
+  eps_random: 0.05
+  chapter_bonus: 0.25
+
+env:
+  name: pong
+  maze_id: MiniGrid-FourRooms-v0
+  mario_env_id: SuperMarioBros-1-1-v0
+  frame_skip: 4
+  schedule: stationary
+  mario_reward: env
+  mario_score_reward_scale: 0.01
+  maze_layout_mode: fixed
+
+eval:
+  checkpoints_raw_frames: [25000, 50000, 100000, 250000]
+  maze_checkpoints_steps: [5000, 10000, 25000, 50000]
+  eval_episodes: 5

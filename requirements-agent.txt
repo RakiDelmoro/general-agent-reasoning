@@ -1,0 +1,7 @@
+torch>=2.7
+numpy
+pyyaml
+pytest
+matplotlib
+psutil
+pillow
