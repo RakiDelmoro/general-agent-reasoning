@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import signal
 import subprocess
 import sys
 import time
@@ -193,23 +194,50 @@ def run_matrix_cells(cells: list[dict], wall_cap_min: float, per_cell_cap_min: f
 
         t_cell = time.perf_counter()
         timed_out = False
-        with log_path.open("w", encoding="utf-8") as lf:
-            proc = subprocess.Popen(cmd, cwd=str(REPO_ROOT), stdout=lf, stderr=subprocess.STDOUT)
-            try:
-                while proc.poll() is None:
-                    if (time.perf_counter() - t_cell) > this_timeout_s:
-                        timed_out = True
-                        proc.terminate()
-                        try:
-                            proc.wait(timeout=20)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
-                        break
-                    time.sleep(2.0)
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait(timeout=10)
+        interrupted_sig: list[int] = []
+
+        def _on_signal(signum, _frame):
+            interrupted_sig.append(signum)
+            if active["proc"] is not None and active["proc"].poll() is None:
+                active["proc"].terminate()
+
+        active: dict = {"proc": None}
+        prev_term = signal.signal(signal.SIGTERM, _on_signal)
+        prev_int = signal.signal(signal.SIGINT, _on_signal)
+        try:
+            with log_path.open("w", encoding="utf-8") as lf:
+                proc = subprocess.Popen(cmd, cwd=str(REPO_ROOT), stdout=lf, stderr=subprocess.STDOUT)
+                active["proc"] = proc
+                try:
+                    while proc.poll() is None:
+                        if (time.perf_counter() - t_cell) > this_timeout_s:
+                            timed_out = True
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=20)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                            break
+                        if interrupted_sig:
+                            try:
+                                proc.wait(timeout=20)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                            break
+                        time.sleep(2.0)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=10)
+                    active["proc"] = None
+        finally:
+            signal.signal(signal.SIGTERM, prev_term)
+            signal.signal(signal.SIGINT, prev_int)
+        if interrupted_sig:
+            c["status"] = "cap_interrupted_resumable" if (rd / "last.ckpt.pt").exists() else "interrupted_before_ckpt"
+            snapshot_status()
+            print(json.dumps({"event": "matrix_stopped_by_signal", "signum": interrupted_sig[0], "run_id": c["run_id"]}), flush=True)
+            return snapshot_status(active_idx=None, finished_reason="stopped_by_signal_children_reaped")
 
         c["elapsed_cell_min"] = round((time.perf_counter() - t_cell) / 60.0, 2)
         c.update(_read_status_map(rd))
