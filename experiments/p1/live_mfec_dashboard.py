@@ -179,11 +179,34 @@ def collect_state() -> dict:
         "eval": (LIVE_DIR / "eval_latest.png").is_file(),
     }
 
+    # Real validation-tuning progress from logged files written by the runner
+    val_summary = safe_json(BASE_OUT / "validation_summary.json") or {}
+    scale_stats = safe_json(BASE_OUT / "scale_stats.json") or {}
+    val_table = []
+    for arm in ("MFEC_Lens_Bk", "MFEC_Raw_A16", "MFEC_Spatial_C8x8"):
+        done_cands = val_summary.get("arms", {}).get(arm, [])
+        by_idx = {c["candidate_index"]: c for c in done_cands}
+        scale_cands = scale_stats.get(arm, {}).get("candidates", [])
+        rows_c = []
+        for ci in range(4):
+            cinfo = scale_cands[ci] if ci < len(scale_cands) else {}
+            done = by_idx.get(ci + 1)
+            rows_c.append({
+                "candidate_index": ci + 1,
+                "merge_dist": done["merge_dist"] if done else (cinfo.get("merge_dist") if cinfo else None),
+                "sigma_k": done["sigma_k"] if done else (cinfo.get("sigma_k") if cinfo else None),
+                "mean_val_return": done["mean_val_greedy_return_6eps"] if done else None,
+            })
+        sel_file = FROZEN_DIR / f"mfec_frozen_{arm}.yaml"
+        frozen_ok = sel_file.is_file()
+        val_table.append({"arm": arm, "candidates": rows_c, "frozen": frozen_ok})
+
     return {
         "now": time.time(),
         "status": status,
         "eval_live": eval_live,
         "orch": orch,
+        "val_table": val_table,
         "frozen_params": frozen_params,
         "summary_table": summary_table,
         "greedy_points": greedy,
@@ -251,6 +274,12 @@ HTML_PAGE = r"""<!doctype html>
     </div>
     <div class="muted" id="evalCaption"></div>
   </div>
+</div>
+
+<div class="card" id="valCard" style="margin-top:14px;">
+  <h2 style="margin-top:0;">Validation tuning live (validation seeds 101 &amp; 102 only — agent never uses test seeds here)</h2>
+  <div class="muted" id="valProgress"></div>
+  <div id="valTables" style="margin-top:8px;"></div>
 </div>
 
 <h2>Greedy return by arm and budget (post-warm-up live raw frames)</h2>
@@ -348,6 +377,23 @@ async function refresh() {
 
     if (d.images.train) document.getElementById('trainImg').src = '/live/train_latest.png?t=' + Date.now();
     if (d.images.eval) document.getElementById('evalImg').src = '/live/eval_latest.png?t=' + Date.now();
+
+    // Validation tuning panel
+    const vp = (d.orch && d.orch.validation_progress) || { completed_candidates: 0, total_candidates: 24 };
+    document.getElementById('valProgress').innerHTML = `Completed validation candidate evaluations: <b>${vp.completed_candidates || 0} / ${vp.total_candidates || 24}</b>` +
+      (d.orch && d.orch.last_validation_result ? ` · Last finished: <b>${d.orch.last_validation_result.arm}</b> candidate ${d.orch.last_validation_result.candidate} → mean validation greedy return <b>${d.orch.last_validation_result.mean_val_return}</b>` : '') +
+      `<br><span class="muted">Each candidate trains on 50,000 post-warm-up raw frames on validation seeds 101 &amp; 102, then plays 3 greedy episodes on fixed eval seeds 8000–8002 per seed.</span>`;
+    let vhtml = '';
+    for (const vt of (d.val_table || [])) {
+      vhtml += `<div style="margin-bottom:8px;"><b style="color:${d.colors[vt.arm]}">${vt.arm}</b> ${vt.frozen ? '<span class="pill" style="color:#4ade80">FROZEN</span>' : ''}<table style="margin-top:4px;"><tr><th>Candidate</th><th>merge_dist</th><th>sigma_k</th><th>Mean validation greedy return</th></tr>`;
+      for (const c of vt.candidates) {
+        const mr = c.merge_dist !== null && c.merge_dist !== undefined ? Number(c.merge_dist).toFixed(5) : '—';
+        const sk = c.sigma_k !== null && c.sigma_k !== undefined ? Number(c.sigma_k).toFixed(5) : '—';
+        vhtml += `<tr><td>Cand ${c.candidate_index}</td><td>${mr}</td><td>${sk}</td><td>${c.mean_val_return !== null ? '<b>' + c.mean_val_return.toFixed(2) + '</b>' : '<span class="muted">running / pending</span>'}</td></tr>`;
+      }
+      vhtml += '</table></div>';
+    }
+    document.getElementById('valTables').innerHTML = vhtml;
 
     // Table
     let html = '<tr><th>Arm</th><th>25k raw</th><th>50k raw</th><th>100k raw</th><th>250k raw</th></tr>';
