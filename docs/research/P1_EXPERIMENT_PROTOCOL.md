@@ -84,6 +84,44 @@ We therefore pre-declare **position MAE non-inferiority margin `τ_pos = 2.0` pi
   - Also report where `C_2x2` (64-d) drops error or causes expected coarse-blur loss — excessive pooling is explicitly allowed to fail without penalty to experimental honesty.
   - **Mixed / Null / Falsified** reported straightforwardly if differences have CIs containing 0 or are negative. Note: because `B_f` *already* contains 4×4 spatial bin structure (unlike a global-pooled filter vector), H2 is testing whether **changing grid resolution/disjointness** beats GAR's specific overlapping 4×4 grid — it is NOT assuming B lacks spatial layout. A "no improvement" result here means GAR's stock pooling is already at least as good as these simple grid changes.
 
+#### P1.2 Pre-declaration Addendum (written 2026-12-28 after P1.1 results, BEFORE any P1.2 C features are computed or Test is touched)
+
+1. **What changed since P1.1 and test-set transparency:**
+   - P1.1 measured `A_16`, `A_32`, `B_f` on the 36 held-out Test episodes. Those baseline test scores are therefore already known and published. **No C variant has ever been evaluated on Test.**
+   - Candidate fitting and selection for C variants (`mu_c`, `sigma_c` normalization, probe `lambda_rel`, k-NN `k`) use **Train and Validation only**. `evaluate-test` for P1.2 refuses to run until the frozen P1.2 config and selected probe weights are committed **and pushed to `origin main`** (verified by `git ls-remote origin main` matching local `HEAD`), with a clean working tree. Each P1.2 method is then evaluated **once** on the same 36 Test episodes.
+   - Baselines `A_16`, `A_32`, `B_f` are re-evaluated in the same pipeline for exact paired bootstrap resampling, and we assert their test MAEs match P1.1's saved `test_metrics.json` values to `< 1e-5` (pipeline identity check).
+2. **Exact feature definitions (all C variants share the identical frozen `F` as P1.1 `B_f`):**
+   - Lens refit on the first `2,000` Train transitions via stock `SensoryLens.freeze_from_grays` and asserted `lens_sha256 == P1.1's lens_sha256` (`effe24b2…`).
+   - Unpooled response maps `resp` `[B, 16, 15, 15]` computed by the exact line `einsum("fd,bnd->bfn", F, p_hat).view(B, 16, 15, 15)` from `gar/core/lens.py`, using `gray_float = rgb_to_gray(rgb_u8)` and stock `patch_contrast_norm(gray_float)`.
+   - Non-overlapping bin edges `edges = np.round(np.linspace(0, 15, k + 1)).astype(int)` (round-half-to-even; for `k=4` edges `[0,4,8,11,15]` yield **exactly** the pre-registered slices `[(0,4),(4,8),(8,11),(11,15)]`; for `k=2` edges `[0,8,15]`; for `k=8` edges `[0,2,4,6,8,9,11,13,15]`). Each bin value is the **simple arithmetic mean** of `resp` over its row-bin × col-bin rectangle (`[B, 16, k, k]` flattened to `16*k*k` dims).
+   - Standardization & clip: `clamp((x - mu_train) / (sigma_train + 1e-4), -5.0, +5.0)` with `mu_train`, `sigma_train` (population std over all Train frames) computed per feature element on **Train only** (`5.0` = `lens.freeze_clip`). `B_f` remains stock `lens.f_tilde` (which uses lens's internal 2,000-warm-up `mu_f, sigma_f`), unchanged.
+3. **Pre-declared methods and dimension table:**
+   - Baselines: `A_16` (256), `A_32` (1024), `B_f` (256).
+   - C variants: `C_2x2` (64-d coarse pooling, expected to lose fine detail — reported without forcing pass/fail), `C_4x4_disjoint` (256-d, dimension-identical primary contrast vs `B_f`), `C_8x8` (1024-d, dimension-matched to `A_32`).
+4. **Probes and targets:**
+   - Primary probes (determine H2 verdict): `linear` and `rff_512` (`ClosedFormRidgeProbe`, `RFF_SEED = 20261228`, `LAMBDA_GRID = (1e-4, 1e-3, 0.01, 0.1, 1.0, 10.0)` with `alpha = lambda_rel * N_train`, fitted on Train only, selected by lowest Validation MAE — identical to P1.1). Capacity sensitivity `rff_128` also reported.
+   - Secondary non-backprop diagnostic probe (never overrides H2 verdict): **`knn_cos`** — cosine distance `d = 1 − cos(x_q, x_i)` on L2-normalized raw state vectors, uniform-weight average of `k` nearest Train vectors' targets; `k` selected on Validation from `{10, 50, 200}` by minimizing mean Validation MAE across `ball_x, ball_y, our_paddle_y`. Fits MFEC's "retrieve similar past states" reading style without backpropagation.
+   - Targets & masks (identical to P1.1 `make_targets` and `target_mask`): primary positions `ball_x` and `ball_y` (evaluated on `ball_present == True`), `our_paddle_y` (all frames); also `cpu_paddle_y` and `separation_y = |ball_y_64 - our_paddle_y_64|` (`ball_present` frames), and relative separation error `mean(|pred_sep - true_sep|) / mean(true_sep)` on Test. `ball_present` classification accuracy and macro-F1 reported. R², RMSE, NRMSE reported with Train-only target std/mean.
+5. **Operational H2 decision rule (removing wording ambiguity above before seeing P1.2 results):**
+   - Primary contrasts on `linear` and `rff_512` independently, with paired 95% episode-cluster bootstrap CIs (10,000 resamples over whole episodes, `seed = 20261228`):
+     - For any `C` candidate `c`, probe `p`, and target `t ∈ {ball_x, ball_y, our_paddle_y}`, let `[lo_t, hi_t]` be the 95% CI of `D_t = MAE(c, t) − MAE(B_f, t)`, and `[lo_mean, hi_mean]` the 95% CI of `D_mean = mean(D_ball_x, D_ball_y, D_our_paddle_y)`. Define:
+     - `better_x := (hi_ball_x < 0)`, `better_y := (hi_ball_y < 0)`
+     - `noninferior_paddle := (hi_our_paddle_y < tau_pos)` where `tau_pos = 2.0` px
+     - `worse_ball := (lo_ball_x > tau_pos) or (lo_ball_y > tau_pos)` (significantly worse on a ball axis by more than `tau_pos`)
+   - **Per-probe `C_4x4_disjoint` vs `B_f` label:**
+     - `Supported` iff `better_x and better_y and noninferior_paddle`.
+     - `Mixed` iff not `Supported`, and `(better_x or better_y)`, and `not worse_ball`.
+     - `Null` iff neither `better_x` nor `better_y`, and `noninferior_paddle`, and `lo_mean <= 0`.
+     - `Not supported` otherwise.
+   - **Overall H2 verdict** (primary probes `linear` and `rff_512`):
+     - `Supported` iff `C_4x4_disjoint` is `Supported` on **both** `linear` and `rff_512`.
+     - `Mixed` iff not overall `Supported` and either:
+       (i) `C_4x4_disjoint` is `Supported` or `Mixed` on at least one primary probe and neither primary probe labels it `Not supported`; OR
+       (ii) `C_8x8` satisfies `better_x and better_y` vs `B_f` on both primary probes and `hi_our_paddle_y < tau_pos` on `C_8x8` vs `B_f` on both primary probes (finer bins help via extra spatial resolution at 1024-d even if 256-d disjoint 4×4 alone does not).
+     - `Falsified` iff neither `Supported` nor `Mixed`, and every C variant (`C_2x2, C_4x4_disjoint, C_8x8`) has `lo_mean > 0` vs `B_f` on `linear` (all C variants significantly worsen mean primary position MAE).
+     - `Null` otherwise (implemented verbatim in pure function `compute_h2_verdict` and unit-tested on synthetic CI cases).
+   - Secondary question reported without threshold forcing: `C_8x8` vs `A_32` at matched 1024-d (does finer sensory spatial binning match or beat raw 32×32 pixels?), and k-NN probe behavior across all methods.
+
 ### H3 — Temporal information (P1.3, Stage 3)
 **Question:** Does observation history help estimate dynamic properties (velocity/direction) better than a single observation?
 

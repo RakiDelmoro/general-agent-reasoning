@@ -202,6 +202,23 @@ Stock `MFEC` hardcodes its own internal `SensoryLens` and `FeatureTracker` insid
   - diagnostic PNG plots (`pred vs true` scatter on held-out test episodes, error CDFs, paired distance histograms for P1.4).
 - Tracked deliverables in `docs/research/`: `P1_RESULTS.md` (+ small summary CSVs and selected small PNG plots under `docs/research/figures/`, never `.npz` or `.pt`).
 
+## 7. P1.2 addendum — `SpatialSensoryEncoder` and `CosineKNNProbe` (implemented in Stage 2)
+
+Added after Stage 1 (P1.1) completed and was reviewed; all GAR-1 baseline code and P1.1 code remain untouched.
+
+1. **`SpatialSensoryEncoder` (`perception/representations.py`):**
+   - Variants: `C_2x2` (`k=2`, 64-d), `C_4x4_disjoint` (`k=4`, 256-d), `C_8x8` (`k=8`, 1024-d).
+   - Wraps the exact same frozen `gar.core.lens.SensoryLens` instance configuration (`F` SHA-256 asserted identical to P1.1 `B_f` on the real dataset).
+   - Computes unpooled response maps `resp` `[B, 16, 15, 15]` via `lens.patch_contrast_norm(rgb_to_gray(img))` and `einsum("fd,bnd->bfn", lens.F, p_hat)` — identical operations to stock `SensoryLens`, stopping before `lens`'s `4×4` adaptive average pool.
+   - Spatial bins are non-overlapping row/column slices from `round(linspace(0, 15, k+1))` (for `k=4`: exactly `[(0,4),(4,8),(8,11),(11,15)]`). Implemented as a single matrix multiplication with precomputed bin-average matrix `M` (`state`/`state_dict` independent of `M` — rebuilt deterministically in `__init__`).
+   - Standardization: `mu_c`, `sigma_c` fitted on **Train split observations only** via streaming float64 sums (`fit_normalization_on_episodes`), applied as `clamp((x − mu_c) / (sigma_c + 1e-4), −5.0, +5.0)`.
+   - `state_dict()` / `load_state_dict()` saves lens state + frozen `mu_c`, `sigma_c` tensors so evaluation reconstructs exact normalization without refitting. Single-frame causal encoder (`process(observation, history=None)` ignores `history`).
+2. **`CosineKNNProbe` (`perception/probes.py`):**
+   - Plain Python class holding tensors, all computation under `@torch.no_grad()`.
+   - Normalizes query and stored Train feature vectors to unit L2 norm, computes cosine distance `1 − q·x` via GPU matrix multiply in bounded batches (`batch_size=512` queries), and averages the `k` nearest Train targets.
+   - `predict_multi_k` computes one `topk(max(k_list))` pass and returns exact prefix means for all candidate `k` values (used for Validation selection of `k ∈ {10, 50, 200}`).
+   - Secondary non-backprop diagnostic probe (mimics how MFEC retrieves and averages value from nearby episodic notes); never overrides primary H2 linear/RFF verdicts.
+
 ## Layman's terms (plain-English summary)
 
 - This document lays out the blueprint for testing GAR's vision system in its own separate folder (`perception/`) without touching GAR-1's brain or the game environments.

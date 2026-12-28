@@ -214,3 +214,188 @@ class SensoryLensEncoder:
     def load_state_dict(self, sd: dict[str, Any]) -> None:
         # All SensoryLensEncoder variants share the identical frozen lens weights; load lens state directly.
         self.lens.load_state_dict(sd["lens"])
+
+
+class SpatialSensoryEncoder:
+    """Method C (P1.2): frozen GAR filter bank with non-overlapping k×k spatial bins on unpooled responses.
+
+    Single-frame encoder (no observation history, no action/reward/label input).
+    Shares the exact frozen SensoryLens F with B_f; uses its own Train-fitted mu/sigma
+    normalization and stock lens freeze_clip.
+    """
+
+    GRIDS = {"C_2x2": 2, "C_4x4_disjoint": 4, "C_8x8": 8}
+
+    def __init__(self, variant: str, device: str = "cuda"):
+        if variant not in self.GRIDS:
+            raise ValueError(f"Unknown SpatialSensoryEncoder variant {variant!r}; expected {tuple(self.GRIDS)}")
+        self.variant = variant
+        self.k = int(self.GRIDS[variant])
+        self.device = torch.device(device)
+        base = SensoryLensEncoder("B_f", device=device)
+        self.lens = base.lens
+        self.lens_cfg = base.lens_cfg
+        self.state_dim = int(16 * self.k * self.k)
+        self.mu_c: torch.Tensor | None = None
+        self.sigma_c: torch.Tensor | None = None
+        self.normalization_fit_split: str | None = None
+        # Precompute exact bin-mean weight matrix M of shape (k*k, 225): M[b, p] = 1/bin_size if patch p in bin b else 0.
+        bins = self.bin_slices(self.k)
+        m = torch.zeros((self.k * self.k, 225), dtype=torch.float32)
+        row = 0
+        for r0, r1 in bins:
+            for c0, c1 in bins:
+                cols_idx = [r * 15 + c for r in range(r0, r1) for c in range(c0, c1)]
+                m[row, cols_idx] = 1.0 / float(len(cols_idx))
+                row += 1
+        self.register_mat = m.to(device=self.device)
+
+    @property
+    def lens_frozen(self) -> bool:
+        return bool(self.lens.lens_frozen)
+
+    def lens_sha256(self) -> str:
+        sha = self.lens.lens_sha256()
+        if sha is None:
+            raise RuntimeError("Lens not frozen")
+        return sha
+
+    def fit_lens_on_transition_grays(
+        self,
+        gray_u8_t: np.ndarray,
+        actions: np.ndarray,
+        rewards: np.ndarray,
+        gray_u8_next: np.ndarray,
+        terminated: np.ndarray,
+        truncated: np.ndarray,
+        max_steps: int = 2000,
+    ) -> "SpatialSensoryEncoder":
+        if self.lens_frozen:
+            raise RuntimeError("Cannot refit an already frozen SpatialSensoryEncoder")
+        n = min(max_steps, int(gray_u8_t.shape[0]))
+        records = [
+            (
+                np.ascontiguousarray(gray_u8_t[i], dtype=np.uint8),
+                int(actions[i]),
+                float(rewards[i]),
+                np.ascontiguousarray(gray_u8_next[i], dtype=np.uint8),
+                bool(terminated[i]),
+                bool(truncated[i]),
+            )
+            for i in range(n)
+        ]
+        self.lens.freeze_from_grays(records)
+        return self
+
+    @staticmethod
+    def bin_slices(k: int) -> list[tuple[int, int]]:
+        edges = np.round(np.linspace(0.0, 15.0, k + 1)).astype(int)
+        out = [(int(edges[i]), int(edges[i + 1])) for i in range(k)]
+        if any(b <= a for a, b in out) or out[0][0] != 0 or out[-1][1] != 15:
+            raise ValueError(f"Invalid non-overlapping partition for k={k}: {out}")
+        return out
+
+    @torch.no_grad()
+    def unpooled_resp_from_gray(self, gray_float: torch.Tensor) -> torch.Tensor:
+        """Exact unpooled filter response maps [B, n_filters, 15, 15] (identical formula to SensoryLens)."""
+        if not self.lens_frozen:
+            raise RuntimeError("SpatialSensoryEncoder used before lens freeze")
+        p_hat = self.lens.patch_contrast_norm(gray_float)
+        squeeze = p_hat.dim() == 2
+        if squeeze:
+            p_hat = p_hat.unsqueeze(0)
+        resp = torch.einsum("fd,bnd->bfn", self.lens.F, p_hat)
+        resp = resp.view(resp.shape[0], self.lens.n_filters, self.lens.n_patches_side, self.lens.n_patches_side)
+        return resp[0] if squeeze else resp
+
+    @torch.no_grad()
+    def pooled_unnorm_from_resp(self, resp: torch.Tensor) -> torch.Tensor:
+        """Equal-weight mean over each non-overlapping bin rectangle -> [B, 16*k*k]."""
+        resp_flat = resp.flatten(2)  # [B, 16, 225]
+        pooled = torch.matmul(resp_flat, self.register_mat.T.to(device=resp.device, dtype=resp.dtype))
+        return pooled.flatten(1).contiguous()
+
+    @torch.no_grad()
+    def fit_normalization_on_episodes(self, obs_episodes: list[np.ndarray], batch_size: int = 512) -> "SpatialSensoryEncoder":
+        """Compute exact population mean and std over Train-only observations (streaming float64 sums)."""
+        if not self.lens_frozen:
+            raise RuntimeError("Fit frozen lens before fitting normalization statistics")
+        n_total = 0
+        s1 = torch.zeros(self.state_dim, dtype=torch.float64, device=self.device)
+        s2 = torch.zeros(self.state_dim, dtype=torch.float64, device=self.device)
+        for ep in obs_episodes:
+            for s in range(0, len(ep), batch_size):
+                chunk = torch.as_tensor(ep[s : s + batch_size], device=self.device)
+                gray = rgb_to_gray(chunk, self.device)
+                resp = self.unpooled_resp_from_gray(gray)
+                x = self.pooled_unnorm_from_resp(resp).to(dtype=torch.float64)
+                n_total += int(x.shape[0])
+                s1 += x.sum(dim=0)
+                s2 += (x * x).sum(dim=0)
+        if n_total == 0:
+            raise ValueError("No training observations supplied for normalization fit")
+        mean = s1 / n_total
+        var = torch.clamp(s2 / n_total - mean * mean, min=0.0)
+        self.mu_c = mean.to(dtype=torch.float32)
+        self.sigma_c = var.sqrt().to(dtype=torch.float32)
+        self.normalization_fit_split = "train"
+        return self
+
+    @torch.no_grad()
+    def encode_gray_batch(self, gray_float: torch.Tensor) -> torch.Tensor:
+        if self.mu_c is None or self.sigma_c is None:
+            raise RuntimeError("Call fit_normalization_on_episodes (or load_state_dict) before encoding")
+        resp = self.unpooled_resp_from_gray(gray_float)
+        x = self.pooled_unnorm_from_resp(resp)
+        z = torch.clamp((x - self.mu_c) / (self.sigma_c + 1e-4), -self.lens.freeze_clip, self.lens.freeze_clip)
+        return z
+
+    @torch.no_grad()
+    def encode_tensor(self, rgb_u8: torch.Tensor) -> torch.Tensor:
+        if rgb_u8.dim() != 4 or rgb_u8.shape[1:] != (64, 64, 3):
+            raise ValueError(f"Expected uint8 tensor (B,64,64,3), got {tuple(rgb_u8.shape)}")
+        return self.encode_gray_batch(rgb_to_gray(rgb_u8.to(device=self.device), self.device))
+
+    @torch.no_grad()
+    def process(self, observation: np.ndarray, history=None) -> PerceptionOutput:
+        import time as _time
+        arr = validate_rgb_observation(observation)
+        t0 = _time.perf_counter()
+        x = self.encode_tensor(torch.as_tensor(arr[None, ...], device=self.device))[0].cpu().numpy().astype(np.float32)
+        dt_ms = (_time.perf_counter() - t0) * 1000.0
+        return PerceptionOutput(
+            state=x,
+            metadata={
+                "representation_method": self.variant,
+                "feature_dimensions": int(self.state_dim),
+                "uses_history": False,
+                "lens_sha256": self.lens_sha256(),
+                "processing_time_ms": float(dt_ms),
+            },
+        )
+
+    @torch.no_grad()
+    def encode_episode(self, obs_episode: np.ndarray, batch_size: int = 256) -> np.ndarray:
+        arr = np.asarray(obs_episode)
+        if arr.dtype != np.uint8 or arr.ndim != 4 or arr.shape[1:] != (64, 64, 3):
+            raise ValueError(f"obs_episode must be uint8 (T,64,64,3), got {arr.dtype} {arr.shape}")
+        out = np.empty((arr.shape[0], self.state_dim), dtype=np.float32)
+        for s in range(0, arr.shape[0], batch_size):
+            chunk = torch.as_tensor(arr[s : s + batch_size], device=self.device)
+            out[s : s + chunk.shape[0]] = self.encode_tensor(chunk).cpu().numpy()
+        return out
+
+    def state_dict(self) -> dict[str, Any]:
+        return {
+            "variant": self.variant,
+            "lens": self.lens.state_dict(),
+            "mu_c": None if self.mu_c is None else self.mu_c.detach().cpu().clone(),
+            "sigma_c": None if self.sigma_c is None else self.sigma_c.detach().cpu().clone(),
+            "normalization_fit_split": self.normalization_fit_split,
+        }
+
+    def load_state_dict(self, sd: dict[str, Any]) -> None:
+        self.lens.load_state_dict(sd["lens"])
+        self.mu_c = sd["mu_c"].to(device=self.device, dtype=torch.float32).clone() if sd["mu_c"] is not None else None
+        self.sigma_c = sd["sigma_c"].to(device=self.device, dtype=torch.float32).clone() if sd["sigma_c"] is not None else None
+        self.normalization_fit_split = sd.get("normalization_fit_split")

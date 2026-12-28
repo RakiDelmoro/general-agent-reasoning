@@ -9,6 +9,92 @@ from __future__ import annotations
 import torch
 
 
+class CosineKNNProbe:
+    """Closed-form non-parametric cosine-distance k-NN regressor / classifier (no backprop).
+
+    Queries and stored training vectors are L2-normalized; distance = 1 - dot(q, x).
+    Uniform average of the k nearest stored training targets. k is selected on Validation.
+    """
+
+    def __init__(self, k: int = 50, device: str = "cuda"):
+        if int(k) < 1:
+            raise ValueError(f"k must be >= 1, got {k}")
+        self.k = int(k)
+        self.device = torch.device(device)
+        self.x_train_unit: torch.Tensor | None = None
+        self.y_train: torch.Tensor | None = None
+
+    @staticmethod
+    def _normalize(x: torch.Tensor) -> torch.Tensor:
+        return x / (torch.linalg.vector_norm(x, dim=-1, keepdim=True) + 1e-12)
+
+    @torch.no_grad()
+    def fit(self, x_train, y_train) -> "CosineKNNProbe":
+        x = torch.as_tensor(x_train, dtype=torch.float32, device=self.device)
+        y = torch.as_tensor(y_train, dtype=torch.float32, device=self.device)
+        if x.ndim != 2 or y.ndim not in (1, 2):
+            raise ValueError(f"Expected x 2D and y 1D/2D, got {tuple(x.shape)} {tuple(y.shape)}")
+        if x.shape[0] != y.shape[0] or x.shape[0] == 0:
+            raise ValueError("x_train and y_train must have equal non-zero sample count")
+        if not torch.isfinite(x).all() or not torch.isfinite(y).all():
+            raise ValueError("Non-finite values in training data")
+        self.x_train_unit = self._normalize(x).clone()
+        self.y_train = (y.reshape(-1, 1) if y.ndim == 1 else y).clone()
+        return self
+
+    @torch.no_grad()
+    def predict(self, x, k: int | None = None, batch_size: int = 512) -> torch.Tensor:
+        if self.x_train_unit is None or self.y_train is None:
+            raise RuntimeError("CosineKNNProbe.predict called before fit/load_state_dict")
+        k_eff = int(k if k is not None else self.k)
+        if k_eff < 1 or k_eff > self.x_train_unit.shape[0]:
+            raise ValueError(f"k={k_eff} out of range for {self.x_train_unit.shape[0]} stored vectors")
+        q = torch.as_tensor(x, dtype=torch.float32, device=self.device)
+        outs = []
+        for s in range(0, q.shape[0], batch_size):
+            qb = self._normalize(q[s : s + batch_size])
+            dist = 1.0 - (qb @ self.x_train_unit.T)  # [b, N_train]
+            top_d, top_i = torch.topk(dist, k=k_eff, dim=1, largest=False)
+            pred = self.y_train[top_i].mean(dim=1)  # [b, targets]
+            outs.append(pred)
+        return torch.cat(outs, dim=0)
+
+    @torch.no_grad()
+    def predict_multi_k(self, x, k_list: tuple[int, ...] = (10, 50, 200), batch_size: int = 512) -> dict[int, torch.Tensor]:
+        """Single top-max(k) pass returning predictions for every k in k_list (exact prefix means)."""
+        if self.x_train_unit is None or self.y_train is None:
+            raise RuntimeError("CosineKNNProbe.predict_multi_k called before fit/load_state_dict")
+        ks = sorted(set(int(k) for k in k_list))
+        k_max = max(ks)
+        if ks[0] < 1 or k_max > self.x_train_unit.shape[0]:
+            raise ValueError(f"k_list {ks} out of range for {self.x_train_unit.shape[0]} stored vectors")
+        q = torch.as_tensor(x, dtype=torch.float32, device=self.device)
+        acc: dict[int, list[torch.Tensor]] = {k: [] for k in ks}
+        for s in range(0, q.shape[0], batch_size):
+            qb = self._normalize(q[s : s + batch_size])
+            dist = 1.0 - (qb @ self.x_train_unit.T)
+            _, top_i = torch.topk(dist, k=k_max, dim=1, largest=False)
+            gathered = self.y_train[top_i]  # [b, k_max, T]
+            csum = torch.cumsum(gathered, dim=1)
+            for k in ks:
+                acc[k].append(csum[:, k - 1, :] / float(k))
+        return {k: torch.cat(v, dim=0) for k, v in acc.items()}
+
+    def state_dict(self) -> dict:
+        if self.x_train_unit is None or self.y_train is None:
+            raise RuntimeError("Cannot serialize unfitted CosineKNNProbe")
+        return {
+            "k": int(self.k),
+            "x_train_unit": self.x_train_unit.detach().cpu(),
+            "y_train": self.y_train.detach().cpu(),
+        }
+
+    def load_state_dict(self, sd: dict) -> None:
+        self.k = int(sd["k"])
+        self.x_train_unit = sd["x_train_unit"].to(device=self.device, dtype=torch.float32).clone()
+        self.y_train = sd["y_train"].to(device=self.device, dtype=torch.float32).clone()
+
+
 class FeatureStandardizer:
     """Train-fitted mean/std standardizer with variance floor for constant columns."""
 
