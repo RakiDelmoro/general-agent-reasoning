@@ -53,10 +53,21 @@ measurement integrity, reproducibility, and clear reporting.
 6. **Fair comparisons.** Identical post-warm-up live raw-frame budgets (and report decision steps too). Shared warm-up
    per `(env, seed)` so frozen lens hashes are bit-identical across arms. Validation seeds for tuning; test seeds for
    frozen configs. Failed or buggy runs are archived / marked `INVALID_REASON.txt`, never silently overwritten.
-7. **Honest reporting.** Never cherry-pick best seed or best episode. Report `n_seeds`, mean/std/min–max, config SHA-256,
+7. **One-stream online life (no train/validation play for an online agent).** When a model learns by interacting with an
+   environment, it lives one unbroken causal stream of `(observation, action, reward, next_observation, flags)` — never
+   given labeled datasets, ground-truth positions, or "train/validation episodes". Warm-up (`2,000` decisions) is lived
+   experience from that stream, not a supervised dataset. "Testing" = greedy frozen `snapshot_for_eval()` copies in
+   `eval_mode=True` on separate fixed-seed eval workers while the main stream continues undisturbed. Only external offline
+   perception audits (P1.1–P1.5 ridge probes used strictly as measuring yardsticks, never part of an agent) use
+   episode-disjoint train/val/test splits, and those splits only calibrate/score the yardsticks — never feed the agent.
+8. **Visualize when the model plays live.** Every closed-loop online Pong run must provide a live watchable dashboard
+   showing real observed frames (`OURS` = right paddle, `CPU` = left opponent), the action just chosen, side-by-side
+   live-learner vs frozen-greedy-eval views, and greedy return curves read strictly from real logged files, plus saved
+   real observation contact sheets for offline inspection. Never fabricate or simulate frames for the visualizer.
+9. **Honest reporting.** Never cherry-pick best seed or best episode. Report `n_seeds`, mean/std/min–max, config SHA-256,
    git commit, reward mode, and warm-up note. Every experiment report has `## Negative & Null Results` and `## Limitations`.
    Never report Mario shaped reward without game `score`, `progress`, and RunRightPrior/Random side by side.
-8. **Never fabricate.** If you did not run a check, say so. Distinguish measured facts from `[INFERENCE]`. Report exact
+10. **Never fabricate.** If you did not run a check, say so. Distinguish measured facts from `[INFERENCE]`. Report exact
    pytest counts (`X passed, Y skipped`) and state skip reasons.
 
 ## 4. Repository layout and naming conventions

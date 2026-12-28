@@ -218,3 +218,13 @@ Ideas below were pre-cleanup candidates and are **not active** under the researc
 - Per-action soft visit count bonus (replacing scalar `N_soft` in count bonus so exploration bonus differentiates actions). Default GAR-1 untouched.
 - Fixed-layout Maze evaluation that randomizes agent start orientation/position while keeping room/wall grid hash fixed (would give 5 genuinely distinct eval trajectories in fixed layout). Requires wrapper-level decision on `env.reset(seed=...)` + post-reset placement without touching grid — test grid hash explicitly before adoption.
 
+
+---
+
+## D-024 — One-stream online agent life vs external yardstick splits; mandatory live Pong visualization
+- **Date:** 2026-12-28
+- **Context:** The researcher clarified the core online-learning principle: when the model plays and learns in Pong, it experiences **one raw stream** of interaction — there is no "training play / validation play" for the model, only online experience learning and frozen testing — and asked to watch live when the model plays Pong. An audit of `P1_EXPERIMENT_PROTOCOL.md` also found H6 had wrongly stated online MFEC encoders fit on offline "Train split" episode files.
+- **Decision:**
+  1. **Online agent runs (P1.6 and all future closed-loop Pong runs):** zero dataset-split files touch the agent or its encoder. Filter banks initialize only on the first 2,000 lived warm-up steps (shared warm-up per seed for bit-identical experience across arms) and freeze. Testing = `snapshot_for_eval()` frozen copies in `eval_mode=True` on separate fixed-seed workers; the main stream continues undisturbed. Updated H6 protocol accordingly.
+  2. **Offline P1.1–P1.5 audits:** episode-disjoint train/val/test splits apply **only to our external ridge yardstick probes** (so our measuring instrument cannot memorize held-out answers). Encoders see only observations and observation history. Pre-registered test count reconciled to 60 Train + 16 Validation + 36 Test = 112 episodes across all sections.
+  3. **Live visualization:** every online closed-loop Pong run must ship with a localhost live visualizer showing real observed frames (`OURS` right paddle, `CPU` left paddle), action chosen, side-by-side live learner vs frozen greedy eval, greedy return curves from logged files only, and saved real observation contact sheets for offline replay/inspection.

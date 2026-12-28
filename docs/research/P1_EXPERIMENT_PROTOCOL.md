@@ -1,8 +1,31 @@
 # P1 Experiment Protocol — Perception (Pre-registered)
 
-**Status:** Stage 0 pre-registration, written and to be **committed before any P1 dataset collection or probe training** (2026-12-28).
+**Status:** Stage 0 pre-registration, committed **before any P1 dataset collection or probe training** (2026-12-28).
+
 **Goal retained:** raw visual stream, online learning, strictly non-backpropagation, and sample efficiency. Milestone P1 investigates only the **perception** question: *can GAR turn raw observations into compact representations that preserve information needed to understand situations, predict environmental changes, and support later online learning?*
+
 **Non-bypass statement:** Existing GAR-1 baseline results (Phase C H1 falsified, H2 not supported) and kill rules are **preserved unchanged**. Nothing in P1 edits `gar/core/`, `configs/gar1_*.yaml`, or claims GAR-1 succeeded. No GAR-1 optional-module sweeps, Maze benchmark sweeps, or Mario runs are authorized by this protocol.
+
+## 0. Core distinction: one-stream online agent life vs external offline yardsticks
+
+An online agent never receives "training episodes", "validation play", or labeled test sets. It lives **one unbroken causal stream of experience** `(o_t, a_t, r_t, o_{t+1}, terminated, truncated)` produced by its own interaction with Pong. Two completely separate concepts are kept strictly apart in P1:
+
+1. **Offline perception audit (P1.1–P1.5) — external yardstick only:**
+   - Recorded episodes of real raw streams are split by whole episode (`Train` 60, `Validation` 16, `Test` 36 held-out) **solely to fit and score our external measuring instruments (the ridge probe models and nuisance-robustness evaluators)** so a probe cannot memorize answers it was fit on.
+   - The encoder/perception module never sees labels, rewards, or actions. Its parameters fit **only on observations** (for the Sensory Lens, on observations from the `Train` episodes of this offline dataset, purely to establish a fixed lens without touching held-out audit data).
+   - When we report P1.1–P1.5 numbers, we are reporting how well our external yardsticks can decode game state from a representation — not how an online agent learns. Offline audit results are never claimed to be online learning performance.
+
+2. **Online one-stream experience learning (P1.6 and all live Pong agent runs):**
+   - Each run is a **single causal interaction loop on a fresh Pong instance**: the agent takes an action, observes `(rgb_64, reward, terminated, truncated)` plus next raw stream frame, updates its own memory/model online (except during frozen eval snapshots), and continues living that same stream. There are **no dataset splits in the agent's experience**.
+   - **Warm-up is lived experience, not a dataset:** any filter-bank initialization fits **only on the first 2,000 decision steps of experience** (from `run_shared_warmup`: identical 2,000 recorded random-action transitions for a given seed across arms so every arm starts with bit-identical experience and lens hashes can be verified equal). After those 2,000 steps the lens freezes permanently, and all subsequent learning happens online as the model interacts.
+   - **Learning vs testing in one stream:** "learning" is the model updating itself from its ongoing stream (`eval_mode = False`). "Testing" is taking a deep-copied snapshot `snapshot_for_eval()` with `eval_mode = True` — `eps = 0`, no count bonus, **zero** RLS/memory/value writes, traces reset per episode — and running 5 full greedy episodes on **separate persistent eval workers** initialized at fixed seeds `[7000, 7001, 7002, 7003, 7004]`. The training stream is never disturbed and never sees ground-truth labels or switch timestamps.
+
+### Mandatory live visualization for online Pong runs
+Whenever a model plays Pong online (any MFEC online arm in P1.6, or any subsequent closed-loop experiment), we deliver a live watchable browser dashboard (`experiments/p1/live_visualizer.py`, localhost HTTP, reading **only** files written to the run directory — never simulated arrays):
+- **Live learner view** showing the **actual current 64×64 observation frame** (upscaled crisp nearest-neighbor; annotation drawn by HTML overlay only, never modifying pixels fed to the agent) with clear `OURS (right)` and `CPU (left)` paddle markers and an action indicator showing the action just chosen (`NOOP`, `FIRE`, `UP`, `DOWN`).
+- **Frozen greedy eval view** side by side showing the latest evaluation episode's observed frames and per-episode greedy returns, clearly labeled "eval copy, not learning".
+- Live scalar curves from logged CSV/JSONL only: greedy return vs post-warm-up raw frames, training episode return, action histogram, memory note count, throughput, and wall-clock elapsed time.
+- Saved real observed-frame contact sheets at every budget checkpoint (small PNGs in `docs/research/figures/`) so matches can be inspected or replayed offline after the run ends, and recorded real per-step action/frame sequences for the first N frames of each eval episode.
 
 ---
 
@@ -77,9 +100,9 @@ We therefore pre-declare **position MAE non-inferiority margin `τ_pos = 2.0` pi
   1. **Horizontal direction accuracy**: binary classification of `sign(vx_t)` (`>0` vs `<0` on `|vx_t| > 1e-6` — frames with `vx == 0` excluded from direction accuracy and reported as fraction) via logistic-free closed-form least-squares classifier (ridge on targets `{-1, +1}`, predict sign of score; identical closed-form family as probes, zero gradient descent) + macro-F1.
   2. **Vertical direction accuracy**: `sign(vy_t)` (`>0` vs `<0` on `|vy_t| > 1e-6`) classification accuracy.
   3. **Velocity estimation MAE** on `vx_t` and `vy_t` (64×64 px per interval), normalized by train velocity std for comparability.
-  4. **Collision / score-event prediction** on transitions? For P1.3 current-state collision context, evaluate 4-way velocity quadrant classification `{vx>0,vy>0}, {vx>0,vy<0}, {vx<0,vy>0}, {vx<0,vy<0}` accuracy (chance = 25% if balanced; report actual class prior as majority-class baseline!). Trajectory prediction and collision-prediction accuracy are evaluated properly with action conditioning in P1.5 and referenced here without duplicating endpoints.
+  4. **Velocity direction quadrant classification:** 4-way classification of `{vx>0,vy>0}, {vx>0,vy<0}, {vx<0,vy>0}, {vx<0,vy<0}` accuracy (both 25% uniform chance and the measured majority-class baseline reported alongside). Collision-prediction and trajectory prediction accuracy with action conditioning are evaluated in P1.5.
 - **Pre-declared acceptance criteria (compared on identical frames and identical probe `λ` grid, with capacity check):**
-  - Because concatenating `k` frames multiplies input dimension by `k` (`d` vs `k·d`), nonlinear probes have fixed `H_probe = 512` hidden units (same nonlinear hidden parameter budget as single-frame) and we also report a **dimension-matched linear control**: single-frame linear probe vs `D_concat` where we compare against linear probe capacity explicitly by reporting parameter counts. To separate "more parameters" from "temporal information", we include an explicit control on H3: a **single-frame random linear projection to `k·d` dims? No — projection cannot add information.** Instead, the meaningful capacity control is **nonlinear probe with fixed `H_probe=512`** (same hidden layer size for `k=1` and `k>1`) and reporting both linear and nonlinear side-by-side.
+  - Capacity control: concatenating `k` frames multiplies input dimension (`d` vs `k·d`). We therefore (a) hold nonlinear probe hidden width fixed at `H_probe = 512` for all history lengths so the nonlinear output head has identical parameter count and report linear probe parameter counts explicitly for both linear and nonlinear probes, and (b) compare temporal summary features of fixed dimension (`D_delta` difference features `d`, and compact `k`-lag temporal aggregates `D_agg` whose dimension is **equal** to single-frame `d`) so H3 has a strictly parameter-count-matched comparison alongside full concatenation.
   - **H3 Supported** if `D_concat_4` or `D_delta_4` improves horizontal/vertical direction accuracy over single-frame `S_1` on validation-selected best configuration with paired episode-level 95% CI lower bound **> 0** and point-estimate improvement **≥ 5 percentage points** (minimum meaningful direction gain pre-declared), without velocity MAE worsening by >10%. Note: single-frame direction accuracy is expected to be modest (2-frame max-pool ghosting may leak some motion hint into `S_1` — we measure it, never assume chance level = 50%!). Direction accuracy is compared against both 50% coin-flip and the validation-estimated single-frame baseline.
   - **H3 Partial / Null / Falsified** reported according to CI outcomes; if single-frame `S_1` already achieves very high direction accuracy (>90%) due to frame-skip max-pool ghosting, that finding is explicitly highlighted as an artifact of our observation wrapper (valuable negative/contextual insight).
 
@@ -144,8 +167,9 @@ Using MFEC on Pong is a **strong practical downstream validator — provided it 
 #### Gate to enter Stage 4
 Stages 1–3 completed with reliable pipeline (all leakage/label tests passing) and **Stage 4 arm list + frozen per-arm MFEC configs committed and hashed BEFORE any test seed `[0..4]` runs**. Researcher approval is required to enter Stage 4.
 
-#### Frozen encoder and lookup key rule for MFEC
-- Every method's encoder is fitted **exclusively on offline Train split observations** (`episode_id` in train split) and **frozen before any MFEC online training starts**. Encoders never adapt online during MFEC runs — so perception differences do not entangle with online filter adaptation and test-seed observations never influence filter fitting.
+#### Lived warm-up encoder rule for MFEC (one-stream online learning, no offline train episodes)
+- Online MFEC runs never touch the P1.1 offline `Train` episode files. Instead, for each seed `S` and env schedule, the runner first generates ONE 2,000-transition random-action warm-up stream on the real Pong environment (`PCG64(S + 300_000)`) and replays it into every arm's first 2,000 decision steps (`run_shared_warmup`). Every filter bank (`SensoryLens` `F`, `mu_f`, `sigma_f`, and spatial filter derivations) fits **only on those first 2,000 lived transitions**, then freezes permanently. `A_16`/`A_32` need no filter fitting. Temporal/state context (`C`, `D`) is computed online frame by frame from the causal observation stream only.
+- This gives every arm **bit-identical warm-up experience and bit-identical base filter bank** per seed (`lens_sha256` asserted equal across arms), while keeping all learning strictly online from the agent's single ongoing Pong stream with zero dataset splits in agent experience.
 - For MFEC lookup, each method produces a state vector `r_t` (`A_16` 256-d, `B_k` 512-d `k_t` already unit-norm (L2-normalizing again is identity), `C` variant state dim, `D` temporal state dim), converted to unit-norm key `k_t = r_t / (||r_t||₂ + 1e-12)`.
 
 #### Arms (all use identical `ExternalKeyMFEC` code; only `encoder` differs)
@@ -153,7 +177,7 @@ Stages 1–3 completed with reliable pipeline (all leakage/label tests passing) 
 - `MFEC_Lens_Bk` (reference arm): Method B `B_k` (`k_t`, existing GAR-1 lens lookup key) — reference baseline against which other representations are compared.
 - `MFEC_Spatial_C` (only if Stage 2 produced a validated winner on validation): best `C` variant by validation position MAE (pre-declared winner rule; if no C variant beats `B_f` on validation position MAE, **skip** `MFEC_Spatial_C` and report it skipped — do not force a losing offline representation into downstream runs or substitute a non-winning C).
 - `MFEC_Temporal_D` (only if Stage 3 produced a validated winner on validation): best `D` variant by validation velocity/direction metrics under the same pre-declared rule (skipped with explanation if temporal variants show no validated gain on validation — reported as negative/null offline-to-downstream finding).
-- Sanity check row (not an arm we tune): stock `baselines.mfec.MFEC` run with stock defaults on the same training seeds as an external check that `ExternalKeyMFEC` on `B_k` behaves consistently (differences expected only where encoder fit data differs — stock MFEC fits its lens on the 2,000 shared warm-up frames whereas `B_k` arm uses training-split-fitted `B_k`; both reported clearly and distinguished).
+- Sanity check row (not an arm we tune): stock `baselines.mfec.MFEC` run with stock defaults on the same test seeds `[0..4]` as an external consistency check — because `MFEC_Lens_Bk` and stock MFEC both fit on the exact same 2,000-step shared warm-up `W_seed` and receive identical online experience under a seeded action policy, their learned tables are expected to match closely (any difference isolated to key normalization/adapter wiring, verified by unit tests).
 
 #### Shared MFEC hyperparameters (identical across all arms)
 `max_notes = 20,000`, `k_neighbors = 10`, `gamma = 0.95` (Monte Carlo discount in `_flush_mc_segment`), `eps_random = 0.05`, `action_dim = 4`, frame skip `4`, Pong reward = native ALE summed reward. Capacity `20,000` and `gamma` are **never** tuned per arm.
@@ -210,9 +234,11 @@ All episodes run to natural termination (`terminated == True`, Pong score limit)
 |---|---:|---|---|---|
 | **Train** | **60** | `0..59` | `env_seed = 50_000 + ep_idx` | ~45k–90k transitions (expected ~55k; exact logged) |
 | **Validation** | **16** | `60..75` | `env_seed = 60_000 + (ep_idx − 60)` | ~12k–25k |
-| **Test (held-out)** | **24** | `76..99` | `env_seed = 70_000 + (ep_idx − 76)` | ~18k–36k |
+| **Test (held-out)** | **36** | `76..111` | `env_seed = 70_000 + (ep_idx − 76)` | ~27k–54k |
 
-- **Independence units:** train uses 60 independent environment seeds/episodes, validation 16, test 24 — disjoint seed ranges and disjoint episode IDs. Splitting is **strictly by whole episode**: no episode contributes frames to more than one split. **24 held-out test episodes** provide 24 independent episode clusters for episode-level bootstrap CIs (justified as modest-but-workable for offline paired probe comparisons; seed-level cluster bootstrap additionally aggregates episodes into **policy-family × seed blocks of 8 episodes** → **3 blocks** reported descriptively with caveat that n=3 blocks is too small for block-level t-tests — primary inference uses **episode-cluster bootstrap with n=24 independent episodes** and we explicitly state n=24 episodes and never treat individual frames as independent samples!). Also collect an extra **12 test episodes** (`ep_idx 100..111`, env seeds `80_000..80_011`) → **36 held-out test episodes total** for tighter episode-cluster CIs (`n=36` independent episodes; still zero frame splitting). Final pre-declared test count: **36 test episodes** (`ep_idx 76..111`).
+**Total episodes = 60 + 16 + 36 = 112.** (All P1.1–P1.5 scripts read `splits.json` counts and assert their sum equals total collected episodes and pairwise intersection is empty; no hardcoded count overrides.)
+
+- **Independence units:** Train uses 60 independent environment episodes (`env_seed = 50_000..50_059`), Validation uses 16 (`60_000..60_015`), and Test uses **36** (`70_000..70_035`, with 12 episodes per policy family) — pairwise disjoint environment seed blocks and disjoint `episode_id` sets. Splitting is **strictly by whole episode**: no episode contributes frames to more than one split. Primary uncertainty uses **episode-cluster bootstrap over the 36 independent test episodes** (10,000 resamples, resampling whole episode IDs with replacement and carrying all their frames together; paired across methods on identical resampled episodes). Individual frames from the same episode are never treated as independent statistical samples.
 
 ### Ground-truth label calibration and leakage firewall
 - Encoder sees **only** `data.npz` pixel arrays (`obs`, or `next_obs` for transition targets). Encoder API has no parameter for `labels`, `reward`, `action`, `info`, or RAM.
@@ -279,6 +305,7 @@ All episodes run to natural termination (`terminated == True`, Pong score limit)
 8. Missing/invalid observations: `history=None` on single-frame encoder works; `D` with incomplete history at episode start uses declared episode-start handling and `vel_valid`/history-sufficient mask excludes `step_in_episode < 3` from H3 scoring.
 9. Experience construction & ground-truth separation: `data.npz` keys contain only experience fields (`obs, action, reward, next_obs, terminated, truncated, episode_id, step_in_episode`) — no `x, y, ball, ram` keys; `labels.npz` separate file; `perception/representations.py` and `interface.py` never import `labels`, `ale_py`, or `gymnasium` (static source token scan test).
 10. Split & test-freeze integrity: episode IDs in train/val/test pairwise disjoint with union equal to dataset episodes; every frame's `episode_id` belongs to exactly one split; split manifest hash recorded in run manifest and asserted unchanged at evaluation time.
+11. One-stream online & live-visualizer integrity (before Stage 4 online runs): `snapshot_for_eval()` evaluation leaves training agent's memory table (`keys`, `Q`, `size`, RNG states) bit-identical; online loop code never opens `labels.npz` or dataset split files; live visualizer reads only run-dir frames/logs and renders real logged observations (no hardcoded or simulated arrays).
 
 ---
 
