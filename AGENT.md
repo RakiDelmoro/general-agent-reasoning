@@ -19,8 +19,18 @@ measurement integrity, reproducibility, and clear reporting.
 - **GAR-1 architecture** (`gar/core/`): lens freeze and features, Scrapbook write/merge/LRU rules and Bellman backups,
   per-action RLS and recursive LSTD Rule Book, Surprise referee FSM and Quiet Tidy-Up, trust-blended action reasoning
   and exploration. Exact equations, shapes, and defaults live in `docs/architecture.md`.
-- **Pre-registered protocol** (`docs/protocols/`): hypotheses H1–H5, baselines, raw-frame budgets, eval seeds,
-  validation vs test seed separation, and kill/decision rules.
+- **Pre-registered protocols:** GAR-1 historical protocol preserved in git commit `ca8a8f3`; active pre-registered
+  protocol for current milestone lives in `docs/research/P1_EXPERIMENT_PROTOCOL.md` (never edit after seeing test data).
+- **Milestone-by-milestone scope (researcher directive, D-022 / D-023, 2026-12-28):** do not implement or run research on
+  all modules at once. GAR research is starting cleanly from **Milestone P1 — Perception** (`docs/research/P1_*.md`).
+  GAR-1 baseline (`gar/core/`), `environments/`, `baselines/` (including MFEC), and `configs/gar1_default.yaml` are preserved unchanged;
+  P1 code is isolated in `perception/` and `tests/perception/`. Kill rules on GAR-1 benchmark claims remain respected — P1 never
+  claims GAR-1 succeeded or reverses H1/H2 negative results.
+- **Perception validation:** use BOTH closed-form ground-truth probes (what information is decodable) AND MFEC on Pong
+  (`baselines/mfec.py` reused unchanged for learning/lookup rules via external-key adapter) as the practical non-backprop
+  downstream validator. For MFEC across representations, control cosine-distance scale (`sigma_k`, `merge_dist` tuned over an
+  equal pre-declared grid on validation seeds only — never test seeds) and L2-normalize keys so comparisons test representations,
+  not mismatched kernel bandwidths.
 
 ### Owned by you (act freely, verify everything)
 - Subprocess workers, wrappers, firewalls, config schema and strict loader, shared warm-up, baselines, runner,
@@ -54,17 +64,18 @@ measurement integrity, reproducibility, and clear reporting.
 - Use **full-word directory and module names**. Never introduce cryptic abbreviations like `exp/`, `envs/`, or `proto.py`
   (existing history: renamed in D-017). `gar/` is kept only because GAR is the project/architecture's proper name.
 - Root directories contain code, configs, tests, and setup scripts only:
-  - `gar/core/` — GAR-1 implementation
-  - `environments/` — `worker_protocol.py` (server), `worker_client.py`, wrappers, game workers
-  - `baselines/` — MFEC, CleanKNN_HC, Random, RunRightPrior
-  - `experiments/` — runnable harness code (`run_train.py`, `run_matrix.py`, `calibrate.py`, `dashboard.py`, ...)
-  - `configs/`, `tests/`, `scripts/` (`setup_environments.sh`, `setup_environments.ps1`)
+  - `gar/core/` — GAR-1 baseline implementation (preserved)
+  - `environments/` — `worker_protocol.py` (server), `worker_client.py`, wrappers, game workers (preserved)
+  - `baselines/` — MFEC (downstream P1 validator) and other non-backprop baselines
+  - `perception/` — Milestone P1 perception research package (Stage 1+; isolated from `gar/core/`, no `ale_py`/`gymnasium` in encoders)
+  - `configs/` (`gar1_default.yaml` + `configs/perception/`), `tests/` (`tests/perception/` for P1), `scripts/`
 - **All human-readable durable records live in `docs/`:**
-  - `docs/architecture.md` — exact math, shapes, defaults, switches (keep 1-to-1 in sync with `gar/core`).
+  - `docs/architecture.md` — exact GAR-1 baseline math, shapes, defaults, switches (reference spec of preserved `gar/core`).
   - `docs/decisions.md` — append numbered decisions `D-00N` (`Context → Decision → Rationale → Verification`).
-  - `docs/protocols/` — versioned pre-registered protocols; never edit a frozen version after seeing data.
-  - `docs/experiments/README.md` — experiment registry (update on every new phase/run campaign).
-  - `docs/experiments/phase-<x>/` — `report.md`, small PNG plots from logged data, small summary CSVs (`<1 MB`).
+  - `docs/research/` — active milestone documents (`P1_PERCEPTION_AUDIT.md`, `P1_PERCEPTION_ARCHITECTURE.md`, `P1_EXPERIMENT_PROTOCOL.md`, `P1_RESULTS.md`).
+  - `docs/templates/` — report template.
+  - Closed phase reports and old GAR-1 matrix scripts live in **git commit `ca8a8f3`** (removed from active tree at D-023 per researcher request to start cleanly from Perception).
+- **Ground-truth evaluation firewall (P1):** simulator RAM/positions may only be read inside the offline label-collection script and stored in a separate `labels.npz` sidecar file. Perception encoders receive only `obs` pixel arrays (plus allowed observation history — never current action, reward, or labels). Probes and predictors are closed-form (ridge / random-feature ridge) — zero gradient descent or backpropagation anywhere, including evaluators. Splits are strictly by whole episodes with disjoint environment seeds.
 - `results/` is git-ignored raw output (logs, checkpoints, warm-up `.npz`s). Never commit venvs, ROMs, `.pt`, `.npz`,
   secrets, or `results/*`. Do **not** `git push` or modify remotes unless the user explicitly asks. Never `git reset --hard`
   on user commits. Before committing check `git status` for stray or large files.

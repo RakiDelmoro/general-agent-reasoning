@@ -1,8 +1,0 @@
-model:
-  use_rulebook: false
-policy:
-  force_beta: 1.0
-referee:
-  use_surprise_plasticity: false
-  use_chapter_tags: false
-  use_consolidation: false

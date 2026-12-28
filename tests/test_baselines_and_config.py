@@ -10,41 +10,6 @@ from baselines import CleanKNN_HC, MFEC, Random, RunRightPriorArgmax, RunRightPr
 from gar.core.agent import GAR1
 from gar.core.config import load_config
 from conftest import make_synthetic_warmup
-from experiments.run_train import SwitchSchedule, resolve_env_defaults
-
-
-def test_run_greedy_eval_calls_observe_between_acts(tmp_path):
-    import psutil
-    from experiments.run_train import run_greedy_eval
-    cfg = resolve_env_defaults(load_config(), env_name="maze", schedule="stationary")
-    env_cfg = {"frame_skip": 1, "maze_layout_mode": "fixed", "maze_id": cfg["env"]["maze_id"]}
-    ag = GAR1(cfg, 3, device="cpu", seed=0)
-    rows, eval_envs = run_greedy_eval(ag, "maze", env_cfg, [], 2, 1000, 0, 0, frames_dir=tmp_path)
-    pids = [ev.pid for ev in eval_envs]
-    try:
-        assert len(rows) == 2
-        assert all(r["eval_decision_steps"] > 0 for r in rows)
-        assert (tmp_path / "b1000_ep0_observed.png").exists()
-    finally:
-        for ev in eval_envs:
-            ev.close()
-    for pid in pids:
-        assert not psutil.pid_exists(pid)
-
-
-def test_switch_schedule_aba_bounds_and_perms():
-    sm = SwitchSchedule("aba_switch", seed=123, game="pong")
-    assert 15000 <= sm.t1 <= 20000
-    assert 15000 <= (sm.t2 - sm.t1) <= 20000
-    perm0, pid0 = sm.perm_at(sm.t1 - 1, 4)
-    perm_b, pid_b = sm.perm_at(sm.t1, 4)
-    perm_end, pid_end = sm.perm_at(sm.t2, 4)
-    assert perm0 == [0, 1, 2, 3] and pid0 == 0
-    assert perm_b == [0, 1, 3, 2] and pid_b != 0
-    assert perm_end == [0, 1, 2, 3] and pid_end == 0
-    # Scorer-only determinism for identical seed.
-    sm2 = SwitchSchedule("aba_switch", seed=123, game="pong")
-    assert (sm2.t1, sm2.t2) == (sm.t1, sm.t2)
 
 
 def test_strict_config_and_variant_dimensions():

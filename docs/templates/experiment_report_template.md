@@ -1,48 +1,57 @@
-# Phase <X> Report — <Title>
+# Milestone Report Template — <Milestone / Experiment ID> <Title>
 
-**Status:** <In progress / Complete — gate verdict> | **Protocol:** [`docs/protocols/protocol_gar1_pixels_v1.md`](../protocols/protocol_gar1_pixels_v1.md) | **Researcher approval for gate:** <pending / date>
+**Status:** <In progress / Complete — gate verdict> | **Protocol:** [P1_EXPERIMENT_PROTOCOL.md](../research/P1_EXPERIMENT_PROTOCOL.md) (or stage-specific frozen pre-declaration path) | **Researcher approval to advance:** <pending / date>
 
-## 1. Provenance and run configuration
+## 1. Provenance and configuration
 
-- Git commit(s) tested: `<full sha>` (note `git_dirty` state if any).
-- Frozen config path + SHA-256: `<path>` / `<full sha256>` (short `<12 chars>`).
-- Reward mode: `<native_env_reward / env (dense-shaped!) / score_delta>`; frame skip: `<4 or 1>`.
-- Warm-up protocol: 2,000 shared random-policy transitions replayed via `run_shared_warmup` before live loop; all budgets below count **post-warm-up live raw environment frames** (decision steps reported alongside). Shared warm-up SHA-256 per seed: `<...>`.
-- Lens hashes per seed (must be identical across feature arms of same seed): `<...>`.
-- Evaluation: 5 greedy episodes on separate persistent eval workers, seeds `[7000..7004]`, `eval_mode(True)` snapshots (zero learning/memory writes, `eps=0`, count bonus 0, traces reset).
+- Git commit(s) tested: `<full sha>` (`git_dirty` state at run start: `<False>`).
+- Frozen config path(s) + SHA-256: `<path>` / `<full sha256>` (short `<12 chars>`).
+- Dataset location, SHA-256, collection policy mix, and episode-disjoint split manifest hash (`train` / `validation` / `test` episode IDs and environment seeds): `<...>`.
+- Encoder fitting provenance (training observations only — exact episode IDs and count of transitions used): `<...>` and lens SHA-256 (where applicable): `<...>`.
+- Software versions (`python`, `torch`, `numpy`, `gymnasium`, `ale_py`, `PIL`) and device: `<...>`.
 
 ## 2. Hypotheses evaluated
 
-| Hypothesis | Pre-registered prediction | Verdict (`Supported / Mixed / Falsified / Not tested`) | Primary evidence (tables/plots) |
+| Hypothesis | Pre-registered primary metric & tolerance | Verdict (`Supported / Mixed / Falsified / Inconclusive-CI straddles tolerance / Not tested`) | Primary evidence |
 |---|---|---|---|
 | H<…> | … | … | … |
 
-## 3. Main results
+## 3. Results (diagnostic probes and/or MFEC downstream validation)
 
-Include `n_seeds`, raw frame budget, decision steps, mean ± std, min–max, config SHA (short), and git commit. Never headline best seed or best single episode.
+- Position/regression tables: report per-target MAE, RMSE, normalized RMSE, `R²`, plus macro-averages.
+- Classification tables: accuracy, macro-F1, majority-class baseline.
+- Uncertainty: **episode-cluster bootstrap** 95% CIs (number of independent held-out test episodes stated explicitly — never treat frames as independent samples) and paired episode-level deltas. Per-episode or per-seed distributions shown alongside means.
+- Dimensionality (`d`), bytes per vector (`4d`), fitted parameter bytes, linear/nonlinear probe parameter counts, and extraction latency (median/p95 ms per frame, throughput).
+- For MFEC downstream (H6): include `n_seeds`, post-warm-up raw-frame budgets and decision steps, mean ± std and min–max across seeds, paired per-seed table, frozen `sigma_k`/`merge_dist` per arm and their SHA-256s, and `MFEC_Lens_Bk` + `MFEC_Raw_A16` reference arms side by side.
 
-| Arm | Schedule | n_seeds | Budget raw frames | Decision steps (mean) | Mean ± std | Min–max |
-|---|---|---:|---:|---:|---:|---|
-| … | … | … | … | … | … | … |
-
-For Mario (Phase E), report game `score` mean & median, `progress_max`/`x_pos` median/IQR/p90/max, `flag_get` rate, and death rate alongside RunRightPrior (both variants) and Random; label dense-shaped reward separately.
+| Method / Arm | Dimension | Probe / Eval metric | Value (95% CI or mean ± std) | Paired delta vs reference (95% CI) | Latency ms/frame |
+|---|---:|---|---|---|---:|
+| … | … | … | … | … | … |
 
 ## 4. Plots and diagnostics
 
-Embed only PNGs generated from real logged CSV/JSONL files and stored in this folder (for example, relative image link to `greedy_curves.png` beside this report). A → B → A switch markers must be labeled "scorer-only (never given to agent)". Include Surprise fraction, opening count, chapter tag count, and tidy-up cost (total ms and % wall time) plus peak VRAM.
+Only PNGs generated from real logged results. Include prediction-vs-ground-truth scatters, error distributions, paired robustness comparisons, and/or MFEC learning curves with greedy evaluation markers.
 
-## 5. Negative & Null Results
+## 5. Failed or Incomplete Runs and Invalidations
 
-Report null results, ablations that did not beat their off-switch twin beyond seed spread, failed schedules, and cells not completed within wall-clock caps.
+List any crashed, invalidated, or interrupted runs, their `INVALID_REASON.txt` paths, and what was fixed before clean re-runs (never silently overwrite).
 
-## 6. Limitations
+## 6. Negative & Null Results
 
-State seed counts, non-serialized emulator state on resume, representation/dimension confounds (e.g. `use_ctrl_filters` changes `d_z`/`d_k` and requires dimension-matched control if it wins), and any protocol deviations.
+State hypotheses not supported, representations that lost information, divergences between offline probe gains and downstream MFEC performance, and modules/methods that should not be implemented further.
 
-## 7. Reproduction commands and run IDs
+## 7. Limitations
+
+State sample sizes (`n_episodes`, `n_seeds`), label calibration residuals, serve-pause / ghosting effects of frame-skip wrapper, and any protocol deviations.
+
+## 8. Reproduction commands and artifact locations
 
 ```bash
-.venv/bin/python -m experiments.run_matrix --env <env> --arms <...> --schedules <...> --seeds <...>
+# exact commands to collect/validate data, run tests, run experiment, and regenerate tables/plots
 ```
 
-List raw `results/<run_id>/` directories and summary CSV path(s) stored beside this report. End with explicit statement of whether the phase gate passes, stops, or halts under kill rules.
+List git-ignored `results/perception/...` paths and tracked summary CSV / PNG locations. End with an explicit statement of whether the stage gate passes, stops, or halts under mandatory stop conditions.
+
+## Layman's terms (plain-English summary)
+
+3–8 short plain-English bullets/sentences (no unexplained jargon): (1) what we tested and found, (2) whether it worked and how strong the evidence is (including small sample sizes or inconclusive confidence ranges), and (3) what decision comes next.
