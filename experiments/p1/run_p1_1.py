@@ -701,11 +701,11 @@ def make_p1_1_plots(summary: dict, frozen: dict, scatter_npz: dict | None = None
     for ax, pk, title in zip(axes, ["linear", "rff_512"], ["Linear ridge probe (primary)", "Nonlinear random-ReLU ridge probe (H=512, co-primary)"]):
         width = 0.18
         for j, m in enumerate(secondary_methods):
+            true_d = frozen["latency_and_cost_train_only"][m]["state_dim"]
             maes = [summary["methods"][m][pk]["targets"][t]["mae"] for t in labels]
             los = [maes[i] - summary["methods"][m][pk]["targets"][t]["mae_ci95"][0] for i, t in enumerate(labels)]
             his = [summary["methods"][m][pk]["targets"][t]["mae_ci95"][1] - maes[i] for i, t in enumerate(labels)]
-            ax.bar(x + (j - 1.5) * width, maes, width, yerr=[los, his], capsize=3, label=f"{m} (d={summary['methods'][m][pk]['targets']['ball_x']['head_param_count']-1})", color=colors[m], alpha=0.92)
-        ax.axhline(TAU_POS, color="#c0392b", linestyle="--", linewidth=1.2, label="Non-inferiority margin τ_pos = 2.0 px (for diffs)")
+            ax.bar(x + (j - 1.5) * width, maes, width, yerr=[los, his], capsize=3, label=f"{m} (state dim={true_d})", color=colors[m], alpha=0.92)
         ax.set_xticks(x)
         ax.set_xticklabels(["Ball x\n(in-play)", "Ball y\n(in-play)", "Our paddle y\n(all frames)", "CPU paddle y\n(all frames)"])
         ax.set_ylabel("Held-out test MAE (64×64 pixels, lower is better)" if pk == "linear" else "")
@@ -719,22 +719,23 @@ def make_p1_1_plots(summary: dict, frozen: dict, scatter_npz: dict | None = None
 
     # Figure 2: Dimensionality & latency vs mean position MAE trade-off
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.6), dpi=140)
+    dodge = {"linear": -32.0, "rff_512": 32.0}
     for m in secondary_methods:
+        true_d = float(frozen["latency_and_cost_train_only"][m]["state_dim"])
         for pk, marker in [("linear", "o"), ("rff_512", "s")]:
-            d = summary["methods"][m][pk]["targets"]["ball_x"]["head_param_count"] - 1
             mae = summary["methods"][m][pk]["mean_position_mae_equal_target_avg"]
-            ax1.scatter([d], [mae], marker=marker, s=60, color=colors[m], label=f"{m} ({pk})" if pk == "linear" else f"{m} (nonlinear)")
-    ax1.set_xscale("log")
+            lbl = f"{m} linear" if pk == "linear" else f"{m} nonlinear (H=512)"
+            ax1.scatter([true_d + dodge[pk]], [mae], marker=marker, s=65, color=colors[m], label=lbl, zorder=3)
     ax1.set_xticks([256, 512, 1024])
-    ax1.get_xaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
-    ax1.set_xlabel("Representation dimensionality (log scale)")
+    ax1.set_xticklabels(["256", "512", "1024"], fontsize=10)
+    ax1.set_xlim(140, 1120)
+    ax1.set_ylim(0, 6.6)
+    ax1.set_xlabel("Representation state dimensionality (circles = linear, squares = nonlinear H=512)")
     ax1.set_ylabel("Mean position MAE across 4 targets (64×64 px)")
-    ax1.set_title("Error vs representation size")
+    ax1.set_title("Error vs representation state dimension")
     ax1.grid(alpha=0.3)
-    # Deduplicate legend labels
     handles, lbls = ax1.get_legend_handles_labels()
-    uniq = dict(zip(lbls, handles))
-    ax1.legend(uniq.values(), uniq.keys(), fontsize=8)
+    ax1.legend(handles, lbls, fontsize=7.5, loc="center right")
 
     names = secondary_methods
     med = [frozen["latency_and_cost_train_only"][m]["process_median_ms"] for m in names]
@@ -762,10 +763,10 @@ def make_p1_1_plots(summary: dict, frozen: dict, scatter_npz: dict | None = None
     ax.set_xticks(xb)
     ax.set_xticklabels(names)
     ax.set_ylabel("Ball present classification accuracy (%)")
-    ax.set_ylim(0, 105)
-    ax.set_title("Ball presence detection on held-out test episodes (all frames, chance = base rate)")
+    ax.set_ylim(60, 101)
+    ax.set_title("Ball presence detection on held-out test episodes (zoomed y-axis: 60–100%)")
     ax.grid(axis="y", alpha=0.3)
-    ax.legend()
+    ax.legend(loc="lower right")
     fig.tight_layout()
     fig.savefig(fig_dir / "p1_1_ball_present_accuracy.png")
     plt.close(fig)
