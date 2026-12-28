@@ -263,6 +263,28 @@ def test_closed_form_ridge_probe_accuracy_and_train_isolation():
     assert err_nl < 0.05 and err_nl < err_l, f"Nonlinear probe MAE {err_nl} not clearly better than linear {err_l}"
 
 
+def test_ridge_probe_unpenalized_intercept_shift_invariance():
+    # Adding a large constant offset to targets must shift predictions by the exact same offset (unpenalized intercept)
+    rng = np.random.default_rng(11)
+    x = rng.normal(0, 1, (1500, 8)).astype(np.float32)
+    y = (x @ np.linspace(1, -1, 8)).astype(np.float32)
+    shift = np.float32(137.25)
+    for kind, kw in (("linear", {}), ("rff", {"hidden_units": 256, "seed": 3})):
+        p0 = ClosedFormRidgeProbe(kind=kind, lambda_rel=0.01, device="cpu", **kw).fit(x, y)
+        p1 = ClosedFormRidgeProbe(kind=kind, lambda_rel=0.01, device="cpu", **kw).fit(x, y + shift)
+        pred0 = p0.predict(x[:100]).numpy()
+        pred1 = p1.predict(x[:100]).numpy()
+        np.testing.assert_allclose(pred1 - pred0, shift, atol=1e-2, rtol=1e-3)
+    # State dict roundtrip preserves predictions
+    import io
+    p = ClosedFormRidgeProbe(kind="rff", hidden_units=64, seed=9, lambda_rel=0.05, device="cpu").fit(x, y)
+    buf = io.BytesIO()
+    torch.save(p.state_dict(), buf); buf.seek(0)
+    p2 = ClosedFormRidgeProbe(kind="rff", device="cpu")
+    p2.load_state_dict(torch.load(buf, weights_only=True))
+    assert np.array_equal(p.predict(x[:50]).numpy(), p2.predict(x[:50]).numpy())
+
+
 def test_probe_never_uses_backprop():
     orig_backward = torch.Tensor.backward
     def forbidden(*args, **kwargs):
