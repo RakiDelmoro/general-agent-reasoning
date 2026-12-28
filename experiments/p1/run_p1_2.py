@@ -746,6 +746,7 @@ def stage_evaluate_test(
     results["h2_verdict"] = compute_h2_verdict(per_probe_c4_labels, c8_vs_bf_per_probe, c_linear_mean_los)
     results["h2_verdict"]["c4_labels_by_probe"] = per_probe_c4_labels
     results["h2_verdict"]["best_c_variant_on_validation"] = frozen["validation_only_selection"]["best_c_variant_by_val_mean_primary_mae"]
+    results["paired_comparisons"] = paired_results
 
     # Baseline drift identity check vs P1.1 saved test results
     identity_check = {"status": "skipped", "reason": "p1_1_test_results.json not present (synthetic fixture)"}
