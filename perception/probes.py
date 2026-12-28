@@ -1,0 +1,134 @@
+"""Closed-form ridge and fixed random-ReLU-feature ridge probes (zero backpropagation).
+
+All models are plain Python classes holding tensors inside torch.no_grad().
+Input standardization is fitted strictly on training features before any
+linear readout or fixed random-ReLU projection.
+"""
+from __future__ import annotations
+
+import torch
+
+
+class FeatureStandardizer:
+    """Train-fitted mean/std standardizer with variance floor for constant columns."""
+
+    def __init__(self, std_floor: float = 1e-4):
+        self.std_floor = float(std_floor)
+        self.mean: torch.Tensor | None = None
+        self.scale: torch.Tensor | None = None
+
+    def fit(self, x_train: torch.Tensor) -> "FeatureStandardizer":
+        self.mean = x_train.mean(dim=0).clone()
+        std = x_train.std(dim=0, unbiased=False)
+        self.scale = torch.clamp(std, min=self.std_floor).clone()
+        return self
+
+    def transform(self, x: torch.Tensor) -> torch.Tensor:
+        if self.mean is None or self.scale is None:
+            raise RuntimeError("FeatureStandardizer must be fitted on training data before transform")
+        return (x - self.mean) / self.scale
+
+
+class ClosedFormRidgeProbe:
+    """Closed-form ridge probe on train-standardized features (linear or frozen random-ReLU features).
+
+    Input x is standardized on training data first (so RFF projection geometry is
+    scale-matched across representations). A bias column is appended and left
+    unpenalized by solving for centered targets and re-centering predictions.
+    `alpha = lambda_rel * n_train` comes from the validation-selected lambda_rel.
+    """
+
+    def __init__(
+        self,
+        kind: str = "linear",
+        hidden_units: int = 512,
+        seed: int = 0,
+        lambda_rel: float = 0.1,
+        device: str = "cuda",
+    ):
+        if kind not in ("linear", "rff"):
+            raise ValueError(f"kind must be 'linear' or 'rff', got {kind!r}")
+        self.kind = kind
+        self.hidden_units = int(hidden_units)
+        self.seed = int(seed)
+        self.lambda_rel = float(lambda_rel)
+        self.device = torch.device(device)
+        self.input_std: FeatureStandardizer | None = None
+        self.W_r: torch.Tensor | None = None
+        self.b_r: torch.Tensor | None = None
+        self.W_out: torch.Tensor | None = None
+        self.y_mean: torch.Tensor | None = None
+        self.n_features_in: int | None = None
+        self.head_param_count: int | None = None
+
+    def _basis(self, x_std: torch.Tensor) -> torch.Tensor:
+        if self.kind == "rff":
+            return torch.relu(x_std @ self.W_r + self.b_r)
+        return x_std
+
+    def _design_matrix(self, x: torch.Tensor) -> torch.Tensor:
+        assert self.input_std is not None
+        return self._basis(self.input_std.transform(x))
+
+    @torch.no_grad()
+    def fit(self, x_train, y_train) -> "ClosedFormRidgeProbe":
+        x = torch.as_tensor(x_train, dtype=torch.float32, device=self.device)
+        y = torch.as_tensor(y_train, dtype=torch.float32, device=self.device)
+        if y.dim() == 1:
+            y = y.unsqueeze(1)
+        n = x.shape[0]
+        if n == 0:
+            raise ValueError("Cannot fit probe on zero training samples")
+        self.n_features_in = int(x.shape[1])
+        self.input_std = FeatureStandardizer(std_floor=1e-4).fit(x)
+
+        if self.kind == "rff":
+            g = torch.Generator(device="cpu").manual_seed(self.seed)
+            self.W_r = (torch.randn((self.n_features_in, self.hidden_units), generator=g) / (self.n_features_in ** 0.5)).to(self.device)
+            self.b_r = torch.randn((self.hidden_units,), generator=g).to(self.device)
+
+        dmat = self._design_matrix(x)
+        self.y_mean = y.mean(dim=0).clone()
+        yc = y - self.y_mean
+        d = dmat.shape[1]
+        gram = dmat.T @ dmat
+        reg = torch.eye(d, dtype=torch.float32, device=self.device) * (self.lambda_rel * float(n))
+        self.W_out = torch.linalg.solve(gram + reg, dmat.T @ yc)
+        self.head_param_count = int((d + 1) * y.shape[1])  # weights + explicit unpenalized intercept scalars
+        return self
+
+    @torch.no_grad()
+    def predict(self, x, batch_size: int = 8192) -> torch.Tensor:
+        if self.W_out is None or self.input_std is None or self.y_mean is None:
+            raise RuntimeError("Probe must be fitted before predict")
+        x = torch.as_tensor(x, dtype=torch.float32, device=self.device)
+        outs = []
+        for s in range(0, x.shape[0], batch_size):
+            chunk = x[s : s + batch_size]
+            pred = self._design_matrix(chunk) @ self.W_out + self.y_mean
+            outs.append(pred)
+        return torch.cat(outs, dim=0)
+
+    def state_dict(self) -> dict:
+        return {
+            "kind": self.kind, "hidden_units": self.hidden_units, "seed": self.seed,
+            "lambda_rel": self.lambda_rel, "n_features_in": self.n_features_in,
+            "input_mean": self.input_std.mean, "input_scale": self.input_std.scale,
+            "W_r": self.W_r, "b_r": self.b_r, "W_out": self.W_out, "y_mean": self.y_mean,
+            "head_param_count": self.head_param_count,
+        }
+
+    def load_state_dict(self, sd: dict) -> None:
+        self.kind = sd["kind"]
+        self.hidden_units = int(sd["hidden_units"])
+        self.seed = int(sd["seed"])
+        self.lambda_rel = float(sd["lambda_rel"])
+        self.n_features_in = int(sd["n_features_in"])
+        self.input_std = FeatureStandardizer()
+        self.input_std.mean = sd["input_mean"].to(self.device)
+        self.input_std.scale = sd["input_scale"].to(self.device)
+        self.W_r = None if sd["W_r"] is None else sd["W_r"].to(self.device)
+        self.b_r = None if sd["b_r"] is None else sd["b_r"].to(self.device)
+        self.W_out = sd["W_out"].to(self.device)
+        self.y_mean = sd["y_mean"].to(self.device)
+        self.head_param_count = int(sd["head_param_count"])
