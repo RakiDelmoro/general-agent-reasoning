@@ -399,6 +399,8 @@ def main() -> None:
             vx[1:] = bx64[1:] - bx64[:-1]; vy[1:] = by64[1:] - by64[:-1]
             vel_valid = np.zeros(n, dtype=bool)
             vel_valid[1:] = ball_present[1:] & ball_present[:-1]
+            vx[~vel_valid] = 0.0
+            vy[~vel_valid] = 0.0
             label_mm["vx_64"][sl] = vx
             label_mm["vy_64"][sl] = vy
             label_mm["vel_valid"][sl] = vel_valid
