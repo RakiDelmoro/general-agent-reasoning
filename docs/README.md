@@ -9,7 +9,7 @@
 | [research/P1_PERCEPTION_AUDIT.md](research/P1_PERCEPTION_AUDIT.md) | Stage 0 complete | Verified audit of GAR-1 perception code, information losses, spatial/history behavior, and verified Pong ground-truth label sources |
 | [research/P1_PERCEPTION_ARCHITECTURE.md](research/P1_PERCEPTION_ARCHITECTURE.md) | Stage 0 complete | Proposed isolated `perception/` package, encoders A–D, closed-form probes, and external-key MFEC adapter |
 | [research/P1_EXPERIMENT_PROTOCOL.md](research/P1_EXPERIMENT_PROTOCOL.md) | Stage 0 pre-registered | H1–H6 hypotheses, physical tolerances, episode-disjoint dataset splits, statistics, MFEC-on-Pong validation controls |
-| [research/P1_RESULTS.md](research/P1_RESULTS.md) | **Stage 1 (P1.1) complete — stopped at Stage 1 gate** | Held-out H1 Falsified on linear & nonlinear probes; real tables, 95% CIs, plots, bugs log, and Stage 2 options |
+| [research/P1_RESULTS.md](research/P1_RESULTS.md) | **Stage 2 (P1.2) complete — stopped at Stage 2 gate** | Part I: P1.1 H1 Falsified for linear/RFF readout. Part II: P1.2 H2 `Null` at 256-d; `C_8x8` finer bins help linear decoding and cosine k-NN gets sub-pixel ball localization. Tables, CIs, plots, bug logs, next-stage options |
 
 ## Baseline Reference & Decisions
 - [architecture.md](architecture.md) — exact GAR-1 baseline equations and tensor shapes (`gar/core/`, preserved).

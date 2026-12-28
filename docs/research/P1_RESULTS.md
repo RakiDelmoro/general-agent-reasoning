@@ -1,4 +1,8 @@
-# P1 Results — Perception Research Milestone (P1.1 Completed; Stopped at Stage 1 Gate)
+# P1 Results — Perception Research Milestone
+
+**Current status: Stopped at Stage 2 review gate (P1.1 and P1.2 both complete and pushed to GitHub).**
+- **Part I — Experiment P1.1 (Raw pixels vs. existing Sensory Lens, H1):** `Falsified` on both linear and nonlinear probes. Filter bank `lens_sha256 = effe24b2…`.
+- **Part II — Experiment P1.2 (Spatial organization and pooling, H2):** Pre-registered H2 verdict **`Null`** (dimension-matched 256-d contrast `C_4x4_disjoint` vs `B_f` is `Not supported` on both primary probes). Pre-declared secondary findings: finer spatial bins `C_8x8` (1024-d) cut linear `ball_x` error from `8.03` to `3.70` px and beat raw pixels on linear paddle localization (`1.58` vs `1.74` px), while the secondary non-backprop cosine k-NN probe on `C_8x8` achieves **sub-pixel ball localization on held-out Test** (`ball_x` MAE `0.422` px, `ball_y` MAE `0.147` px). See Part II below.
 
 **Milestone:** P1 — Perception: Transforming Raw Experience into Useful State Representations.
 **Completed experiment:** **P1.1 (Raw Pixels vs. Existing GAR Sensory Lens)** — Stage 1.
@@ -6,6 +10,8 @@
 **Baseline preservation:** GAR-1 (`gar/core/`), `configs/gar1_default.yaml`, `environments/`, and historical Phase A/B/C negative results (including Phase C H1 and H2 falsification and their kill rules) are **completely unchanged**. P1.1 used isolated code in `perception/` and `experiments/p1/`.
 
 ---
+
+## Part I — Experiment P1.1: Raw Pixels vs. Existing Sensory Lens (Stage 1)
 
 ## 1. Headline result — H1 is **Falsified** on held-out Pong data
 
@@ -388,3 +394,282 @@ git add docs/research/P1_1_FROZEN_CONFIG.json && git commit -m "freeze"   # befo
 - **One useful connection to our MFEC finding earlier:** MFEC plays Pong reasonably well using a *larger, motion-aware* version of the lens's key (`B_k`, which includes frame-to-frame change and normalizes the vector), and MFEC doesn't need exact pixel coordinates — it just needs to find "situations that look like ones where going up worked before." So blurry position can still work for nearest-neighbor memory while being terrible for predicting exact next positions. We will test those two uses side by side when we get to downstream MFEC tests.
 - **All our rules held up:** the test games stayed sealed until I uploaded and committed the frozen settings on GitHub (`ebcbf4e`), we never touched GAR-1's own code, and all automated checks (ground-truth cross-checks against actual pixels, leak checks, git-freeze guards) passed. Every bug I found along the way is listed openly in Section 7.
 - **Where we are stopped:** paused at the Stage 1 review gate, just as planned. My recommendation for the next step is **Option A**: run Experiment P1.2 to test finer spatial grids taken *before* the lens squashes responses down to `4×4` (because squeezing a `4×4` map even smaller can never add lost detail back). Or choose Option B (quick filter visualization first) or Option C (a different priority). Say which option you want and I'll run it.
+
+---
+
+## Part II — Experiment P1.2: Spatial Organization and Pooling (Stage 2)
+
+**Completed and evaluated on held-out Test under a pushed GitHub freeze.** GAR-1 (`gar/core/`), `configs/`, `environments/`, and `baselines/` remain untouched. All C features are single-frame functions of raw pixels and the exact same frozen filter bank as P1.1 (`lens_sha256 = effe24b297445f31f2b87ff937e3645c5c67c646e4a0ef8a4e38dd7f8de8cf2c`, asserted equal to P1.1).
+
+### 1. Headline results — pre-registered H2 is `Null`, with two sharp secondary findings
+
+1. **Pre-registered H2 verdict: `Null`** (`C_4x4_disjoint` per-probe labels: `linear` = `Not supported`, `rff_512` = `Not supported`, computed verbatim by `compute_h2_verdict` from the pre-declared protocol addendum).
+   - At matched 256-dimension size on the exact same filters, replacing GAR's overlapping 4×4 adaptive pool with non-overlapping 4×4 bins (`C_4x4_disjoint`) does **not** recover horizontal ball position — linear `ball_x` MAE actually increases slightly from `8.03` to `8.72` px (paired diff `+0.69` px `[+0.63, +0.75]`), `ball_y` is unchanged (`2.17` vs `2.18`, diff `−0.015` px), and paddle MAE improves by only `0.22` px. Mean of the 3 primary position MAEs changes by `+0.14` px (`[+0.10, +0.18]` — slightly worse) on linear and `+0.48` px (`[+0.45, +0.51]`) on RFF-512.
+   - **Conclusion on H2 as pre-registered:** GAR's specific overlapping 4×4 bin partition is **not** what destroys horizontal position — simply re-cutting the same `4×4` summary into non-overlapping rectangles does not help.
+2. **Secondary finding A (spatial resolution, not overlap, drives linear decodability):** using **finer** spatial bins `C_8x8` (`8×8` bins per filter, 1024-d) instead of `4×4` dramatically improves **linear** position decoding on the same filters:
+   - Linear `ball_x` MAE drops from `8.03` → `3.70` px (paired `C_8x8 − B_f` diff **`−4.33` px**, 95% CI `[−4.43, −4.22]`; `R²` rises `0.46` → `0.85`).
+   - Linear `our_paddle_y` MAE drops from `5.80` → `1.58` px (paired diff **`−4.23` px** `[−4.77, −3.79]`), and `cpu_paddle_y` from `3.95` → `1.39` px. At 1024-d, `C_8x8` linear localization of paddles **beats raw 32×32 pixel averages `A_32`** (`1.58` vs `1.74` px on our paddle; paired diff `−0.165` px `[−0.18, −0.15]`).
+   - Still, at matched 1024-d, `A_32` raw pixels remain better overall on linear `ball_x` (`1.38` vs `3.70` px; paired diff `+2.31` px `[+2.05, +2.52]`), so finer filter bins do not fully match raw pixels on horizontal ball position for a global linear reader.
+   - Excessive coarse pooling `C_2x2` (64-d) degrades linear position estimation severely (`ball_x` `11.62` px vs `8.03` on `B_f`), confirming a clean monotonic spatial-resolution effect.
+3. **Secondary finding B (pre-declared secondary probe `knn_cos` — non-backprop cosine k-NN): position in filter space is locally clustered nonlinearly, not absent.** This is the most important conceptual result of P1.2:
+   - A nearest-neighbor readout on the **exact same `B_f` vectors** that linear probes could barely read (`ball_x` `8.03` px linear) recovers `ball_x` to **`1.335` px MAE** (`R² = 0.926`) and `ball_y` to **`0.395` px** — **beating raw `A_16` linear probe on `ball_x` (`1.95` px)**!
+   - On finer bins **`C_8x8` (1024-d), cosine k-NN (`k=10`) achieves sub-pixel ball localization on held-out Test**: **`ball_x` MAE = `0.422` px** (95% CI `[0.35, 0.48]`, `R² = 0.974`) and **`ball_y` MAE = `0.147` px** (95% CI `[0.12, 0.17]`, `R² = 0.999`).
+   - By contrast, cosine k-NN on raw pixels is poor at `ball_x` (`5.92` px on `A_16`, `7.40` px on `A_32`). So GAR's filter responses transform the image into a metric space where **ball horizontal position is sharply organized for neighborhood lookup, even though global linear maps cannot read it**.
+   - Complementary profile: k-NN is poor at `our_paddle_y` on `B_f` (`4.63` px vs linear `C_8x8` `1.58` px; on `C_8x8` kNN `our_paddle_y` is `2.44` px). Ball position and paddle position are best read by different geometries on these representations.
+
+![P1.2 position MAE](figures/p1_2_position_mae.png)
+
+![P1.2 paired differences vs B_f](figures/p1_2_paired_vs_bf.png)
+
+### 2. Provenance, freeze gates, splits, and verification
+
+- **Dataset:** identical 112 Pong episodes (`168,348` transitions) collected for P1.1 (`60` Train / `16` Validation / `36` Test whole episodes on disjoint seed blocks `50,000+` / `60,000+` / `70,000+`). `data.npz` SHA-256 and `labels.npz` SHA-256 re-verified against `manifest.json` at both `fit-select` and `evaluate-test`; dataset integrity report `passed == True` (20/20 checks).
+- **Filters identical to P1.1:** frozen lens fitted on first `2,000` Train transitions only; `lens_sha256` asserted equal to P1.1 (`effe24b2…`).
+- **C normalization fitted on Train only:** per-element `mu_c, sigma_c` computed by streaming float64 sums over all Train observations and frozen in `results/p1/p1_2_c_norm_stats.pt`; `z = clamp((x − mu_c) / (sigma_c + 1e-4), −5, +5)`.
+- **Train/Validation discipline:** probes (`linear`, `rff_512`, `rff_128`) fitted on Train only with `lambda_rel` chosen on Validation from `{1e-4, 1e-3, 0.01, 0.1, 1, 10}` (`alpha = lambda_rel · N_train`); k-NN `k` chosen on Validation from `{10, 50, 200}` (every method selected `k = 10`).
+- **Frozen config & GitHub push gates:**
+  - Pre-declared protocol addendum and code committed in `9287b80` (before running `fit-select`).
+  - `fit-select` ran on clean HEAD `9287b80` (`447.6 s`, Train/Validation only) and wrote `docs/research/P1_2_FROZEN_CONFIG.json` (SHA-256 `04d67c2e…`, unchanged since freeze).
+  - Frozen config committed in `b480ddd` and **pushed to GitHub `origin main`**; `evaluate-test` verified clean working tree, frozen config byte-identical to `HEAD`, all 4 frozen tensor artifact SHA-256s, and `local HEAD == git ls-remote origin refs/heads/main` before loading Test.
+  - Validation-selected best C variant (for later H3 reference): **`C_8x8`** (mean validation primary MAE `3.47` px vs `C_4x4_disjoint` `5.59` and `C_2x2` `6.42`). (P1.3 will separately apply its pre-registered rank-based base-representation rule on Validation.)
+- **Reproducibility checks passed:**
+  - P1.1 baselines `A_16, A_32, B_f` re-evaluated in this run match P1.1's saved test MAEs with **maximum absolute difference `0.0`** across all 30 checked target/probe cells.
+  - Full pytest suite after P1.2 implementation: **44 passed, 0 skipped, 0 deselected (`254.58 s`)** (GAR-1, firewall, no-backprop, worker, P1.1, and P1.2 tests). New P1.2 unit/integration tests: 6 tests covering exact bin slices, hand-checked bin averages, shapes, clipping bounds, determinism, serialization round-trip, input validation, k-NN exactness and multi-k consistency, H2 Boolean truth tables, and end-to-end temp-repo freeze gates (including unpushed-freeze refusal with a real local bare `origin` remote).
+
+### 3. Methods compared in P1.2
+
+All C variants use the exact unpooled response maps `resp = einsum("fd,bnd->bfn", F, p_hat).view(B, 16, 15, 15)` from `gar/core/lens.py` and average non-overlapping rectangles given by edges `round(linspace(0, 15, k+1))`:
+
+| Method | Role | Spatial layout per filter | State dim | Standardization |
+|---|---|---|---:|---|
+| `A_16` | Raw-pixel reference (same dim as `B_f`) | 16×16 block means of 64×64 gray | 256 | Probe-internal Train standardizer |
+| `A_32` | Raw-pixel reference (1024-d) | 32×32 block means of 64×64 gray | 1024 | Probe-internal Train standardizer |
+| `B_f` | Stock GAR Sensory Lens output | `adaptive_avg_pool2d` to overlapping `4×4` | 256 | Stock lens `mu_f, sigma_f` (2k warm-up), clip ±5 |
+| `C_2x2` | Coarse pooling stress test | Disjoint `2×2` bins (edges `0,8,15`) | 64 | Train `mu_c, sigma_c`, clip ±5 |
+| `C_4x4_disjoint` | **Primary H2 contrast** vs `B_f` | Disjoint `4×4` bins `[(0,4),(4,8),(8,11),(11,15)]` | 256 | Train `mu_c, sigma_c`, clip ±5 |
+| `C_8x8` | Finer spatial bins (matched to `A_32` dim) | Disjoint `8×8` bins (edges `0,2,4,6,8,9,11,13,15`) | 1024 | Train `mu_c, sigma_c`, clip ±5 |
+
+Target definitions and masks are imported unchanged from P1.1 (`make_targets`, `target_mask`): `ball_x, ball_y` evaluated on `ball_present == True` frames; `our_paddle_y, cpu_paddle_y` on all frames; `separation_y = |ball_y_64 − our_paddle_y_64|` (vertical ball-to-our-paddle separation) on `ball_present` frames. Note that `separation_y` combines `ball_y` and `our_paddle_y` errors — that is why `B_f` linear has `ball_y` MAE `2.18` but `separation_y` MAE `6.19` (driven by its poor `our_paddle_y` linear decoding at `5.80` px).
+
+### 4. Complete result tables (machine-rendered from logged JSON)
+
+All numbers below are rendered directly from `docs/research/tables/p1_2_test_results.json` by `python -m experiments.p1.render_p1_2_report_tables` — never hand-copied. Raw CSV is at `results/p1/p1_2_test_metrics.csv` and standalone Markdown at `docs/research/tables/P1_2_TABLES.md`.
+
+<!-- BEGIN P1_2_TABLES -->
+
+### Pre-registered H2 verdict (from frozen gates and paired bootstrap)
+
+- **Overall H2 verdict: `Null`** (computed verbatim by `compute_h2_verdict` per protocol addendum).
+- Per-primary-probe `C_4x4_disjoint` vs `B_f` (H2a) labels: `linear` = `Not supported`, `rff_512` = `Not supported`.
+- Validation-only best C variant (pre-frozen selection for P1.3 reference): `C_8x8`.
+- P1.1 baseline reproducibility check: `passed` (max absolute MAE drift vs P1.1: `0.0`).
+- Frozen commit evaluated: `78effd9ef29c6fe6725ceb5d6deb16c8eabec860` (origin/main at test time: `78effd9ef29c6fe6725ceb5d6deb16c8eabec860`; frozen config SHA-256 `04d67c2e38763210…`).
+- Test evaluation wall time: `220.01 s`.
+
+#### Probe `linear` — Linear ridge (primary)
+
+| Method | Dim | ball_x MAE [95% CI] | ball_y MAE [95% CI] | our_paddle MAE [95% CI] | cpu_paddle MAE [95% CI] | sep_y MAE | sep_y rel.err | Mean 3-pos MAE (macro-ep) [95% CI] | ball_present acc |
+|---|---:|---|---|---|---|---|---:|---|---|
+| `A_16` | 256 | 1.948 [1.86, 2.02] | 1.218 [1.16, 1.27] | 3.203 [3.04, 3.40] | 1.707 [1.65, 1.77] | 6.166 | 0.714 | 2.118 [2.05, 2.19] | 0.970 |
+| `A_32` | 1024 | 1.378 [1.28, 1.47] | 0.960 [0.88, 1.02] | 1.744 [1.68, 1.80] | 1.447 [1.40, 1.50] | 5.686 | 0.659 | 1.283 [1.22, 1.34] | 0.989 |
+| `B_f` | 256 | 8.026 [7.61, 8.33] | 2.184 [2.04, 2.29] | 5.795 [5.39, 6.29] | 3.954 [3.83, 4.08] | 6.191 | 0.717 | 5.222 [5.08, 5.36] | 0.873 |
+| `C_2x2` | 64 | 11.616 [11.30, 11.84] | 4.174 [4.08, 4.31] | 7.496 [6.68, 8.54] | 6.054 [5.77, 6.41] | 6.908 | 0.800 | 7.980 [7.71, 8.26] | 0.863 |
+| `C_4x4_disjoint` | 256 | 8.718 [8.30, 9.02] | 2.167 [2.05, 2.26] | 5.574 [5.22, 6.02] | 3.640 [3.54, 3.75] | 6.255 | 0.725 | 5.364 [5.23, 5.49] | 0.876 |
+| `C_8x8` | 1024 | 3.697 [3.34, 3.97] | 1.064 [0.96, 1.15] | 1.579 [1.51, 1.64] | 1.394 [1.34, 1.45] | 5.624 | 0.651 | 1.892 [1.76, 2.03] | 0.952 |
+
+#### Probe `rff_512` — Nonlinear RFF-512 ridge (co-primary)
+
+| Method | Dim | ball_x MAE [95% CI] | ball_y MAE [95% CI] | our_paddle MAE [95% CI] | cpu_paddle MAE [95% CI] | sep_y MAE | sep_y rel.err | Mean 3-pos MAE (macro-ep) [95% CI] | ball_present acc |
+|---|---:|---|---|---|---|---|---:|---|---|
+| `A_16` | 256 | 2.769 [2.69, 2.83] | 1.567 [1.52, 1.60] | 3.750 [3.57, 3.98] | 2.995 [2.94, 3.07] | 5.634 | 0.653 | 2.716 [2.64, 2.79] | 0.976 |
+| `A_32` | 1024 | 6.610 [6.22, 6.92] | 3.447 [3.30, 3.57] | 5.903 [5.65, 6.21] | 5.733 [5.56, 5.95] | 6.515 | 0.755 | 5.166 [5.01, 5.32] | 0.978 |
+| `B_f` | 256 | 7.605 [7.30, 7.83] | 2.681 [2.61, 2.74] | 6.324 [5.82, 6.97] | 4.619 [4.47, 4.81] | 5.985 | 0.693 | 5.567 [5.42, 5.71] | 0.954 |
+| `C_2x2` | 64 | 7.132 [6.89, 7.31] | 2.933 [2.88, 2.99] | 5.884 [5.39, 6.52] | 4.012 [3.90, 4.16] | 5.122 | 0.593 | 5.423 [5.28, 5.57] | 0.938 |
+| `C_4x4_disjoint` | 256 | 8.434 [8.09, 8.68] | 3.042 [2.98, 3.10] | 6.560 [6.03, 7.23] | 4.628 [4.47, 4.83] | 6.079 | 0.704 | 6.045 [5.89, 6.20] | 0.947 |
+| `C_8x8` | 1024 | 8.061 [7.58, 8.42] | 3.039 [2.93, 3.13] | 4.068 [3.97, 4.15] | 4.993 [4.88, 5.13] | 6.116 | 0.709 | 4.781 [4.61, 4.96] | 0.972 |
+
+#### Probe `rff_128` — Nonlinear RFF-128 ridge (capacity sensitivity)
+
+| Method | Dim | ball_x MAE [95% CI] | ball_y MAE [95% CI] | our_paddle MAE [95% CI] | cpu_paddle MAE [95% CI] | sep_y MAE | sep_y rel.err | Mean 3-pos MAE (macro-ep) [95% CI] | ball_present acc |
+|---|---:|---|---|---|---|---|---:|---|---|
+| `A_16` | 256 | 8.221 [7.99, 8.41] | 5.212 [5.10, 5.36] | 7.701 [7.20, 8.31] | 6.947 [6.69, 7.26] | 7.011 | 0.812 | 7.152 [6.98, 7.33] | 0.939 |
+| `A_32` | 1024 | 10.413 [10.14, 10.61] | 6.819 [6.66, 7.01] | 9.757 [8.96, 10.75] | 8.760 [8.28, 9.38] | 7.514 | 0.870 | 9.195 [8.91, 9.48] | 0.902 |
+| `B_f` | 256 | 9.995 [9.67, 10.22] | 4.630 [4.56, 4.70] | 8.325 [7.42, 9.47] | 7.326 [6.93, 7.84] | 6.751 | 0.782 | 7.840 [7.56, 8.12] | 0.908 |
+| `C_2x2` | 64 | 9.782 [9.57, 9.94] | 4.381 [4.30, 4.50] | 8.095 [7.25, 9.18] | 5.839 [5.55, 6.20] | 6.344 | 0.735 | 7.741 [7.45, 8.04] | 0.890 |
+| `C_4x4_disjoint` | 256 | 10.383 [10.08, 10.60] | 5.239 [5.15, 5.36] | 8.548 [7.62, 9.72] | 7.354 [6.96, 7.87] | 6.962 | 0.806 | 8.306 [8.01, 8.60] | 0.902 |
+| `C_8x8` | 1024 | 11.062 [10.66, 11.35] | 6.455 [6.26, 6.72] | 8.394 [8.06, 8.82] | 8.919 [8.37, 9.63] | 7.157 | 0.829 | 8.689 [8.58, 8.80] | 0.924 |
+
+#### Probe `knn_cos` — Cosine k-NN (secondary non-backprop probe, never overrides H2)
+
+| Method | Dim | ball_x MAE [95% CI] | ball_y MAE [95% CI] | our_paddle MAE [95% CI] | cpu_paddle MAE [95% CI] | sep_y MAE | sep_y rel.err | Mean 3-pos MAE (macro-ep) [95% CI] | ball_present acc |
+|---|---:|---|---|---|---|---|---:|---|---|
+| `A_16` | 256 | 5.922 [5.55, 6.25] | 0.888 [0.82, 0.95] | 1.480 [1.17, 1.88] | 0.814 [0.64, 1.08] | 1.552 | 0.180 | 2.726 [2.54, 2.92] | 0.893 |
+| `A_32` | 1024 | 7.395 [6.77, 7.86] | 0.942 [0.86, 1.02] | 1.412 [1.13, 1.77] | 1.003 [0.77, 1.36] | 1.628 | 0.189 | 3.027 [2.81, 3.24] | 0.886 |
+| `B_f` | 256 | 1.335 [1.10, 1.52] | 0.395 [0.32, 0.45] | 4.625 [3.63, 5.93] | 1.053 [0.93, 1.23] | 3.315 | 0.384 | 2.393 [2.09, 2.70] | 0.969 |
+| `C_2x2` | 64 | 3.564 [3.17, 3.86] | 1.642 [1.49, 1.77] | 3.192 [2.78, 3.73] | 1.822 [1.71, 1.95] | 2.593 | 0.300 | 2.719 [2.53, 2.92] | 0.957 |
+| `C_4x4_disjoint` | 256 | 1.671 [1.40, 1.88] | 0.532 [0.44, 0.60] | 4.009 [3.15, 5.13] | 1.099 [0.99, 1.26] | 2.955 | 0.342 | 2.241 [1.98, 2.51] | 0.965 |
+| `C_8x8` | 1024 | 0.422 [0.35, 0.48] | 0.147 [0.12, 0.17] | 2.436 [2.00, 2.99] | 0.598 [0.53, 0.69] | 2.249 | 0.261 | 1.114 [0.96, 1.27] | 0.981 |
+
+#### R² and normalized RMSE (NRMSE = RMSE / train-target-std) on primary targets
+
+| Method | Linear R² (bx / by / paddle) | Linear NRMSE (bx / by / paddle) | RFF-512 R² (bx / by / paddle) | kNN R² (bx / by / paddle) |
+|---|---|---|---|---|
+| `A_16` | 0.937/0.983/0.934 | 0.251/0.127/0.257 | 0.915/0.969/0.916 | 0.597/0.988/0.941 |
+| `A_32` | 0.851/0.987/0.975 | 0.387/0.113/0.156 | 0.424/0.745/0.788 | 0.473/0.986/0.949 |
+| `B_f` | 0.460/0.947/0.804 | 0.736/0.226/0.442 | 0.517/0.930/0.763 | 0.926/0.995/0.721 |
+| `C_2x2` | 0.131/0.844/0.647 | 0.934/0.390/0.593 | 0.621/0.920/0.788 | 0.853/0.957/0.867 |
+| `C_4x4_disjoint` | 0.395/0.952/0.808 | 0.779/0.217/0.437 | 0.438/0.909/0.745 | 0.913/0.992/0.766 |
+| `C_8x8` | 0.852/0.986/0.980 | 0.386/0.115/0.142 | 0.481/0.913/0.901 | 0.974/0.999/0.884 |
+
+#### Paired MAE differences (method − reference, 64×64 px; negative = method better; 95% episode-cluster bootstrap CI)
+
+| Probe | Contrast | ball_x Δ [95% CI] | ball_y Δ [95% CI] | our_paddle Δ [95% CI] | Mean-3 Δ [95% CI] |
+|---|---|---|---|---|---|
+| `linear` | `C_4x4_disjoint` − `B_f` | +0.691 [+0.63, +0.75] | -0.015 [-0.05, +0.02] | -0.223 [-0.31, -0.13] | +0.141 [+0.10, +0.18] |
+| `linear` | `C_8x8` − `A_32` | +2.305 [+2.05, +2.52] | +0.103 [+0.07, +0.13] | -0.165 [-0.18, -0.15] | +0.609 [+0.53, +0.69] |
+| `linear` | `C_8x8` − `B_f` | -4.328 [-4.43, -4.22] | -1.117 [-1.16, -1.07] | -4.234 [-4.77, -3.79] | -3.330 [-3.49, -3.18] |
+| `linear` | `C_2x2` − `B_f` | +3.595 [+3.47, +3.73] | +2.002 [+1.80, +2.25] | +1.720 [+1.27, +2.25] | +2.756 [+2.53, +2.98] |
+| `linear` | `C_4x4_disjoint` − `A_16` | +6.753 [+6.43, +7.02] | +0.946 [+0.88, +1.00] | +2.381 [+2.16, +2.64] | +3.246 [+3.16, +3.32] |
+| `rff_512` | `C_4x4_disjoint` − `B_f` | +0.827 [+0.77, +0.88] | +0.362 [+0.33, +0.40] | +0.237 [+0.17, +0.31] | +0.477 [+0.45, +0.51] |
+| `rff_512` | `C_8x8` − `A_32` | +1.446 [+1.30, +1.57] | -0.407 [-0.48, -0.34] | -1.844 [-2.12, -1.61] | -0.384 [-0.50, -0.27] |
+| `rff_512` | `C_8x8` − `B_f` | +0.447 [+0.25, +0.63] | +0.357 [+0.30, +0.41] | -2.280 [-2.89, -1.77] | -0.786 [-1.00, -0.56] |
+| `rff_512` | `C_2x2` − `B_f` | -0.470 [-0.56, -0.37] | +0.256 [+0.18, +0.34] | -0.439 [-0.53, -0.35] | -0.145 [-0.21, -0.08] |
+| `rff_512` | `C_4x4_disjoint` − `A_16` | +5.652 [+5.39, +5.86] | +1.474 [+1.43, +1.52] | +2.825 [+2.46, +3.26] | +3.329 [+3.24, +3.42] |
+| `rff_128` | `C_4x4_disjoint` − `B_f` | +0.388 [+0.33, +0.45] | +0.613 [+0.54, +0.70] | +0.224 [+0.18, +0.28] | +0.466 [+0.41, +0.52] |
+| `rff_128` | `C_8x8` − `A_32` | +0.643 [+0.47, +0.79] | -0.357 [-0.50, -0.19] | -1.381 [-1.95, -0.91] | -0.505 [-0.72, -0.30] |
+| `rff_128` | `C_8x8` − `B_f` | +1.062 [+0.95, +1.17] | +1.838 [+1.63, +2.09] | +0.043 [-0.66, +0.63] | +0.850 [+0.64, +1.05] |
+| `rff_128` | `C_2x2` − `B_f` | -0.205 [-0.35, -0.04] | -0.242 [-0.34, -0.12] | -0.231 [-0.37, -0.09] | -0.099 [-0.20, +0.01] |
+| `rff_128` | `C_4x4_disjoint` − `A_16` | +2.158 [+2.03, +2.27] | +0.025 [-0.12, +0.15] | +0.870 [+0.40, +1.44] | +1.154 [+1.00, +1.31] |
+| `knn_cos` | `C_4x4_disjoint` − `B_f` | +0.334 [+0.28, +0.38] | +0.136 [+0.12, +0.15] | -0.624 [-0.83, -0.45] | -0.152 [-0.24, -0.07] |
+| `knn_cos` | `C_8x8` − `A_32` | -6.949 [-7.38, -6.40] | -0.793 [-0.85, -0.73] | +1.029 [+0.77, +1.32] | -1.913 [-2.13, -1.69] |
+| `knn_cos` | `C_8x8` − `B_f` | -0.905 [-1.05, -0.74] | -0.247 [-0.29, -0.20] | -2.218 [-3.00, -1.58] | -1.278 [-1.48, -1.08] |
+| `knn_cos` | `C_2x2` − `B_f` | +2.221 [+2.06, +2.36] | +1.245 [+1.16, +1.33] | -1.462 [-2.22, -0.84] | +0.327 [+0.04, +0.60] |
+| `knn_cos` | `C_4x4_disjoint` − `A_16` | -4.255 [-4.54, -3.98] | -0.358 [-0.41, -0.31] | +2.554 [+1.97, +3.26] | -0.485 [-0.68, -0.29] |
+
+#### Validation-selected hyperparameters and head parameter counts (Train/Validation only)
+
+| Method | linear λ_rel (bx / by / paddle) | RFF-512 λ_rel (bx / by / paddle) | linear head params (bx/by/paddle) | RFF-512 head params (bx/by/paddle) | kNN k (selected on Val) |
+|---|---|---|---|---|---:|
+| `A_16` | 0.001/0.01/0.0001 | 0.0001/0.0001/0.0001 | 257/257/257 | 513/513/513 | 10 |
+| `A_32` | 0.001/0.001/0.001 | 0.0001/0.0001/0.0001 | 1025/1025/1025 | 513/513/513 | 10 |
+| `B_f` | 0.0001/0.001/0.01 | 0.001/0.001/0.01 | 257/257/257 | 513/513/513 | 10 |
+| `C_2x2` | 0.0001/0.0001/0.001 | 0.0001/0.0001/0.001 | 65/65/65 | 513/513/513 | 10 |
+| `C_4x4_disjoint` | 0.0001/0.0001/0.0001 | 0.001/0.001/0.01 | 257/257/257 | 513/513/513 | 10 |
+| `C_8x8` | 0.0001/0.001/0.001 | 0.0001/0.0001/0.0001 | 1025/1025/1025 | 513/513/513 | 10 |
+
+#### Dimensionality, memory per state, and online latency (measured on Train)
+
+| Method | State dim | Bytes/state (float32) | Median ms/frame | p95 ms/frame | Mean throughput (states/s) |
+|---|---:|---:|---:|---:|---:|
+| `A_16` | 256 | 1,024 | 0.225 | 0.433 | 3856 |
+| `A_32` | 1024 | 4,096 | 0.229 | 0.450 | 3752 |
+| `B_f` | 256 | 1,024 | 0.681 | 1.248 | 1297 |
+| `C_2x2` | 64 | 256 | 0.697 | 1.287 | 1271 |
+| `C_4x4_disjoint` | 256 | 1,024 | 0.703 | 1.364 | 1245 |
+| `C_8x8` | 1024 | 4,096 | 0.706 | 1.350 | 1233 |
+
+
+<!-- END P1_2_TABLES -->
+
+### 5. Figures (rendered from saved JSON and Train-only response maps)
+
+![Filter templates and response maps on Train](figures/p1_2_filters_and_response_maps.png)
+*Figure 1 — The 16 frozen 8×8 filters and unpooled 15×15 responses on Train frames (computed before any P1.2 fitting, zero Test data). Filters 0 and 2 (and several others) are horizontal-band detectors with strong responses along the top/bottom court walls and weak horizontal-position selectivity — visually explaining why vertical position (`ball_y`) is easier to decode linearly from `B_f` than horizontal position (`ball_x`).*
+
+![Predicted vs true ball x](figures/p1_2_scatter_ballx.png)
+*Figure 2 — Predicted vs. true `ball_x` on held-out Test with linear ridge probes. `B_f` collapses into wide horizontal bands; `C_8x8` linear tightens this into a clear diagonal trend (still slightly less crisp than `A_16`).*
+
+![Dimension and latency](figures/p1_2_dimension_latency.png)
+*Figure 3 — Mean primary position error by layout/probe and online single-frame `process()` latency (Train frames).*
+
+### 6. Scientific interpretation — connecting P1.1, P1.2, MFEC, and GAR-1's Rule Book vs. Scrapbook
+
+**Established by held-out data:**
+1. **In P1.1 we concluded information was missing from `B_f` for linear readout. P1.2 refines — but does not overturn — that conclusion by showing the information IS present in `B_f` in a locally clustered form.** Linear probes (and random-ReLU ridge probes) cannot decode `B_f` `ball_x` better than `7.6–8.0` px, yet cosine k-NN on the **same vectors** achieves `1.34` px (`R² = 0.926`). It was wrong to generalize "not linearly accessible" to "absent for every reader" — and our pre-registered nonlinear k-NN probe (justified by the brief's instruction to test non-linear accessibility) caught this directly.
+2. **Why random-ReLU probes (`rff_512`, `rff_128`) missed what k-NN found:** random ReLU features are a fixed, untrained basis — they don't align axes with the curved manifold of ball position, and on 1024-d features they even hurt linear accuracy (`A_32` linear `ball_x` `1.38` → RFF-512 `6.61` px; `C_8x8` linear `3.70` → RFF-512 `8.06` px). k-NN instead exploits **local metric structure**: points that are close in cosine angle in filter space have very similar physical ball positions. Labeled `[INFERENCE]` on the precise geometry, but the empirical contrast is measured directly above.
+3. **Filter geometry explains the orientation asymmetry:** the top PCA filters (`Filter 0`, `Filter 2`) capture horizontal edge bands from Pong's bright top/bottom walls (large static variance in patch outer products). A horizontal-band filter is largely translation-invariant along `x`, so it encodes vertical structure/edges strongly and horizontal position weakly. Adding more non-overlapping bins of those filters (`C_4x4_disjoint` vs `B_f`) keeps that bias; adding **more bins (`8×8`)** gives finer spatial sampling of the subset of filters that *do* localize the ball (visible as localized bright spots on the ball in `F[7]`, `F[11]`, `F[15]`).
+4. **Different GAR consumers need different readout geometries — this explains the earlier MFEC vs. GAR-1 split:**
+   - **GAR-1's Rule Book is a linear predictor (`phi(z) @ W[a]`).** With RFF off by default, it can only exploit **linearly accessible** state information. For a linear transition model, `B_f` is badly deficient (`ball_x` linear MAE `8.03` px), `C_4x4_disjoint` does not fix it (`8.72` px), and `C_8x8` improves it substantially (`3.70` px) while raw `A_16` (256-d) remains better (`1.95` px).
+   - **MFEC / Scrapbook read memories by nearest-neighbor / kernel similarity retrieval** — the exact geometry in which ball position *is* sharp (`0.42` px on `C_8x8`, `1.33` px on `B_f`). That explains why MFEC with lens keys (`k_t`) outperformed GAR-1's Rule-Book-driven loop in Phase C even though P1.1's linear probes scored those lens features poorly.
+   - **Prediction for Stage 4 (P1.6, to pre-register before running):** if MFEC's advantage comes from retrieving on this locally position-clustered metric geometry, then on `knn_cos` the relative ranking of representations should resemble MFEC downstream returns more closely than linear probe ranking does. That is now a concrete, falsifiable bridge to test at Stage 4 — **not** evidence yet that `C_8x8` improves actual agent rewards (we have not run an agent with `C_8x8`).
+
+### 7. Engineering findings, transparency notes, and bugs found during Stage 2
+
+1. **Pre-freeze issues caught and fixed by tests before any real P1.2 run (`9287b80`):**
+   - Partition function mismatch: initial implementation used `np.array_split(np.arange(15), 4)` (sizes `[4,4,4,3]`, slice `[8:12]`) instead of the protocol's exact pre-registered `[(0,4),(4,8),(8,11),(11,15)]` (sizes `[4,4,3,4]`). Caught by unit test; fixed to exact `round(linspace(0,15,k+1))` boundaries and updated the protocol addendum wording to state the exact formula.
+   - Fixture misuse caught early: unit test initially passed 4D RGB arrays into `fit_on_transition_grays` (expects 2D grayscale uint8); fixed fixture to convert via `rgb_to_gray` + `gray_to_uint8` like the runner.
+   - `SpatialSensoryEncoder.process()` shape fix (unsqueeze single image to batch of 1) and CUDA memory-stat guard for CPU test runs.
+2. **Post-test JSON serialization omission (documented transparently — zero numbers changed):**
+   - First `evaluate-test` run (at pushed commit `b480ddd`, `223.0 s` compute) computed `paired_results` correctly and used it to compute the H2 verdict (`Null`), but omitted `results["paired_comparisons"] = paired_results` when writing the JSON output. Plot/table scripts failed fast with `KeyError: 'paired_comparisons'`.
+   - Preserved run-1 output untouched in `results/p1/p1_2_test_results_run1.json` (and byte-identical backup `..._run1_missing_paired_key.json`). Added only that one dictionary assignment line in commit `78effd9` and pushed it to `origin/main` (required by `evaluate-test` gates; the first re-attempt was itself correctly blocked by the clean-tree gate because run-1's untracked JSON sat in `docs/`).
+   - Re-ran `evaluate-test` once at clean pushed `78effd9` (`220.0 s` compute) and verified programmatically: **maximum absolute difference across every method metric between run 1 and run 2 is exactly `0.0`**, identical H2 verdict (`Null`), and identical `0.0` baseline drift vs. P1.1. Frozen `P1_2_FROZEN_CONFIG.json` was never modified.
+
+## Negative & Null Results (P1.2 additions)
+
+- **H2 as pre-registered is `Null` (not supported):** non-overlapping `4×4` bins (`C_4x4_disjoint`) do not beat stock `B_f` at matched 256-d — they are slightly worse on `ball_x` (`+0.69` px linear, `+0.83` px RFF-512) and slightly better on `our_paddle_y` by only `0.22` px. Switching from overlapping to disjoint bins at `4×4` resolution should **not** be adopted as an improvement to GAR's lens.
+- **`C_8x8` does not beat raw pixels overall at matched 1024-d under a linear probe:** `A_32` mean primary MAE `1.28` vs `C_8x8` `1.89` px, and `A_32` still leads on linear `ball_x` (`1.38` vs `3.70` px). Finer sensory bins help a lot relative to `B_f`, but raw downsampled pixels remain stronger for global linear `ball_x` readout.
+- **`C_8x8` k-NN advantage is specific to ball coordinates, not universal:** k-NN on `C_8x8` predicts `our_paddle_y` worse (`2.44` px) than linear ridge on `C_8x8` (`1.58` px) and worse than raw-pixel k-NN on `our_paddle_y` (`1.48` px on `A_16`). One representation is not uniformly best under every readout.
+- **Random-ReLU ridge probes are a weak nonlinear evaluator on these feature spaces:** `rff_512` and especially `rff_128` performed far worse than both linear ridge and k-NN on high-dimensional features — a methodological lesson for P1.3–P1.5: report nonlinear readout carefully and avoid interpreting random-ReLU failure as proof of missing information.
+
+## Limitations (P1.2)
+
+- **Same 36 Test episodes reused as benchmark:** P1.1 already published baseline test scores on these 36 episodes. For P1.2, no C variant was ever run or selected using Test (all fitting/selection on Train/Validation and freeze pushed to GitHub before Test access), but the benchmark episodes themselves are shared across stages — if Test is repeatedly reused to guide *future* hypotheses, eventual P1.6 online evaluation on fresh environment seeds provides independent confirmation.
+- **Single k-NN hyperparameter choice:** `k` was selected on Validation (selected `k = 10` for every method); distance weighting was uniform among the `k` neighbors (MFEC uses Gaussian kernel weights). Kernel-weighted k-NN on keys may differ slightly and belongs in a pre-declared variant, not retrofitted post-test here.
+- **Static visual labels only:** P1.2 tested single-frame position estimation (`ball_x`, `ball_y`, paddles) and ball-presence; velocity and dynamics prediction require temporal context (P1.3) and action-conditioned common-target prediction (P1.5). A representation with excellent static k-NN position retrieval (like `C_8x8`) is not automatically optimal for transition prediction — P1.5 tests that directly.
+- **Filter bank itself remains the stock PCA / generalized-eigen bank:** P1.2 held `F` fixed (as pre-registered) and only changed spatial aggregation. Whether different filter families (e.g., more motion-selective filters, `use_ctrl_filters`, or higher `n_static` without pooling) fix the linear `ball_x` deficit is a separate question not answered by P1.2.
+
+## Reproducibility commands (P1.2 — exact commands run)
+
+```bash
+# Unit & integration tests for P1.2
+.venv/bin/python -m pytest tests/test_perception_p1_2.py -q
+
+# Train-only filter & response-map visualization (reads Train rows only)
+.venv/bin/python -m experiments.p1.make_p1_2_filter_viz
+
+# Stage 1 of P1.2: fit on Train, select hyperparameters on Validation (NEVER reads Test).
+# Requires clean git tree (commit code & protocol first). To reproduce without overwriting frozen
+# artifacts in-place, run inside a fresh clone checked out at commit 9287b80.
+.venv/bin/python -u -m experiments.p1.run_p1_2 --stage fit-select --device cuda
+
+# Freeze gate: commit and push P1_2_FROZEN_CONFIG.json to GitHub origin main BEFORE evaluate-test.
+# (Frozen config used for these results: commit b480ddd; evaluated at pushed serialization commit 78effd9.)
+git add docs/research/P1_2_FROZEN_CONFIG.json
+git commit -m "P1.2 freeze"
+git push origin main
+
+# Single held-out Test evaluation (checks clean tree, origin/main sync, all SHA-256s, baseline drift == 0)
+.venv/bin/python -u -m experiments.p1.run_p1_2 --stage evaluate-test --device cuda
+
+# Re-render programmatic tables (also refreshes embedded block in this file) and all P1.2 figures
+.venv/bin/python -m experiments.p1.render_p1_2_report_tables
+.venv/bin/python -m experiments.p1.plot_p1_2
+```
+
+Artifact locations:
+- Frozen config (tracked): `docs/research/P1_2_FROZEN_CONFIG.json` (SHA-256 `04d67c2e38763210…`).
+- Programmatic test JSON & CSV (tracked JSON, git-ignored CSV): `docs/research/tables/p1_2_test_results.json`, `results/p1/p1_2_test_metrics.csv`.
+- Tables Markdown: `docs/research/tables/P1_2_TABLES.md` (embedded above).
+- Frozen tensor weights (git-ignored in `results/p1/`): `p1_2_frozen_lens.pt`, `p1_2_c_norm_stats.pt`, `p1_2_frozen_probes.pt`, `p1_2_frozen_knn.pt`; run-1 preserved outputs `p1_2_test_results_run1*.json`; logs `p1_2_fit_select.log`, `p1_2_evaluate_test.log`, `p1_2_evaluate_test_rerun.log`.
+
+## Recommended next step (Stage 2 review gate — decision for researcher)
+
+We are stopped at the **Stage 2 gate**. Evidence now supports two clear, distinct priorities:
+
+- **Option A (recommended) — Proceed to Experiment P1.3 (Temporal information, H3) on the pre-declared base-representation rule, keeping both reading geometries visible.** Our protocol already pre-registered base selection for H3 from **Validation** only among `{A_16, B_f, best C variant}` — where `best C variant` by the pre-registered combined rank rule on Validation is **`C_8x8`** (we'll compute the exact rank formula on Validation and freeze it in P1.3 config). P1.3 tests whether short observation histories improve velocity, direction, and next-position estimation on held-out trajectories. **Protocol adjustment I recommend pre-declaring in P1.3:** alongside linear and RFF-512 probes, include a fixed nonlinear readout that actually works on these manifolds (e.g., a local/kernel ridge or k-NN velocity probe with Train-fitted closed-form linear readout on difference features — zero backprop) because P1.2 proved random-ReLU features are weak on high-dim sensory maps. Velocity is an inherently temporal target where motion channels matter most.
+- **Option B — First run a quick P1.2b check on *filter channels* (static-only vs dynamic eigenfilters) at 1024-d before temporal work.** Why: `C_8x8` still trails `A_32` on linear `ball_x` (`3.70` vs `1.38` px). We could test whether the 8 PCA (static) filters vs 8 generalized-eigen (motion) filters carry different linear position information (purely post-hoc explanatory analysis on Train/Validation first, frozen before Test) — or explicitly defer that to future proposals and proceed straight to P1.3.
+- **Option C — Jump ahead to the falsifiable MFEC bridge test (part of P1.6 moved earlier)** comparing MFEC on `B_k` vs `C_8x8`-derived keys with a live Pong dashboard. *(Not recommended before P1.3–P1.5 offline checks unless you specifically want early online gameplay evidence; the brief stages P1.6 last to avoid conflating perception and learning.)*
+
+## Layman's terms (plain-English summary)
+
+- **We finished the second eye exam (testing spatial layouts) and the headline pre-registered rule came out `Null`.** Taking GAR's filters and cutting their answers into non-overlapping 4×4 boxes (`C_4x4_disjoint`, same 256 numbers as stock) did **not** help find the ball better than GAR's original 4×4 layout — if anything, finding the ball's left-right spot got slightly worse. So GAR's overlapping boxes aren't the culprit.
+- **What *does* help is looking at a finer grid — but only with the right kind of reader.** Cutting the filter responses into 8×8 boxes instead of 4×4 (`C_8x8`, 1,024 numbers) dropped simple straight-line ball-position error from **8.0 pixels to 3.7 pixels**, and guessed paddle heights **better than raw 32×32 pixel blocks** (`1.58` vs `1.74` pixels). It still didn't quite match plain pixels on left-right ball position for a straight-line reader (`3.70` vs `1.38` pixels for 32×32 raw pixels).
+- **The surprise discovery: the position was hidden in the lens all along — just not in a straight-line code.** Earlier I said the lens lost ball position information. That was true *for a straight-line formula*, and I want to correct that more broadly: when we used **"find the 10 most similar past memories and average their answers"** (k-nearest-neighbors, no training or gradients at all — basically how MFEC's memory lookup works):
+  - GAR's normal 256-number lens features suddenly told us where the ball's left-right position was to within **1.34 pixels** (better than the plain 256-number pixel thumbnail's straight-line `1.95` pixels!).
+  - Our finer 8×8 filter features (`C_8x8`) told us where the ball was to within **0.42 pixels left-right and 0.15 pixels up-down** on brand-new test games — **less than half a pixel of error**, on a 64-pixel-wide screen, while nearest-neighbor lookup on raw pixels is off by **6 to 7 pixels**!
+- **What this means for GAR and MFEC — one clean story:**
+  - GAR's brain has two ways of thinking. Its **Rule Book** predicts what happens next using a **straight-line formula** — and in straight-line formulas, GAR's stock lens (`B_f`) is terrible at left-right ball position.
+  - Its **Scrapbook / MFEC memory** thinks by **looking up similar past situations** — and in that "similar situations" geometry, the lens is **amazingly precise** about the ball! That explains why MFEC worked better with lens features than GAR-1's rule-predictor did, even though our straight-line tests in P1.1 made the lens look blind.
+- **Also: a nice picture clue from inspecting the filters.** Many of GAR's 16 learned filters are horizontal bar detectors (they fire along the top and bottom walls of Pong, which are bright and never move). Those filters are great at telling *up-down* position and bad at telling *left-right* position — which matches our numbers (`ball_y` was fine, `ball_x` was terrible).
+- **Honesty and verification:** all settings were frozen and **pushed to GitHub before touching test answers**, the test ran once on frozen models (`C` variants had never been tested), GAR-1's code was never touched, and the simple pixel/lens baseline scores matched P1.1 to **0.0 difference**. One bug after the run only affected *which summary fields got written into a JSON file* (we forgot to save the paired-comparison table); I fixed that line, re-ran, and proved every model score was **identical to 0.0 difference** to the first run, and wrote that openly in the report.
+- **Next choice for you:** I'm paused at the Stage 2 gate. I recommend **Option A** — go to **P1.3 (does remembering recent frames help estimate speed and direction of motion?)**, using the finer spatial grid (`C_8x8`) vs plain pixels vs stock lens with better non-linear readout probes alongside the straight-line ones. Or **Option B** (check static vs motion filters quickly first) or **Option C** (jump ahead to online MFEC game testing). Just tell me which one.

@@ -89,21 +89,23 @@ def main() -> None:
     fig.savefig(FIG_DIR / "p1_2_paired_vs_bf.png", dpi=135)
     plt.close(fig)
 
-    # Figure 3: Dimension vs MAE and latency
+    # Figure 3: Mean primary MAE by dimension and method + online latency
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5))
-    for m in ORDER:
-        d = res["methods_dim"][m]
-        m_lin = res["methods"][m]["linear"]["mean_primary_3pos_mae_ep_mean"]
-        m_rff = res["methods"][m]["rff_512"]["mean_primary_3pos_mae_ep_mean"]
-        ax1.scatter([d], [m_lin], color=COLORS[m], marker="o", s=70, label=f"{m} linear" if m in ("A_16", "B_f", "C_4x4_disjoint", "C_8x8") else None)
-        ax1.scatter([d], [m_rff], color=COLORS[m], marker="s", s=70)
-        ax1.annotate(f"{m}\n(lin {m_lin:.2f} / nl {m_rff:.2f})", xy=(d, m_lin), xytext=(d + 8, m_lin + 0.18), fontsize=8)
-    ax1.set_xscale("log")
-    ax1.set_xlabel("Representation dimensionality (log scale)")
-    ax1.set_ylabel("Mean MAE of 3 primary position targets (px)")
-    ax1.set_title("Error vs state dimension (circles = linear, squares = RFF-512)")
-    ax1.grid(alpha=0.3)
-    ax1.legend(fontsize=8)
+    xx_m = np.arange(len(ORDER))
+    m_lin = [res["methods"][m]["linear"]["mean_primary_3pos_mae_ep_mean"] for m in ORDER]
+    m_rff = [res["methods"][m]["rff_512"]["mean_primary_3pos_mae_ep_mean"] for m in ORDER]
+    ax1.bar(xx_m - 0.18, m_lin, 0.36, label="linear ridge", color="#0284c7")
+    ax1.bar(xx_m + 0.18, m_rff, 0.36, label="RFF-512 ridge", color="#9333ea")
+    for i, (vl, vr) in enumerate(zip(m_lin, m_rff)):
+        ax1.text(i - 0.18, vl + 0.12, f"{vl:.2f}", ha="center", va="bottom", fontsize=8)
+        ax1.text(i + 0.18, vr + 0.12, f"{vr:.2f}", ha="center", va="bottom", fontsize=8)
+    ax1.set_xticks(xx_m)
+    ax1.set_xticklabels([f"{m}\n(d={res['methods_dim'][m]})" for m in ORDER], fontsize=8.5)
+    ax1.set_ylabel("Mean MAE of 3 primary position targets (px, lower is better)")
+    ax1.set_ylim(0, max(m_lin + m_rff) * 1.22)
+    ax1.set_title("Spatial layout effect on mean primary position error")
+    ax1.legend(fontsize=9)
+    ax1.grid(axis="y", alpha=0.3)
 
     med = [res["latency_and_cost_train_only"][m]["process_median_ms"] for m in ORDER]
     p95 = [res["latency_and_cost_train_only"][m]["process_p95_ms"] for m in ORDER]

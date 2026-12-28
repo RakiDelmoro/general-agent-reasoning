@@ -14,7 +14,10 @@ We are starting this research cleanly **one milestone at a time**, beginning at 
 ## Current Milestone — P1: Perception
 
 - **Core question:** *Can GAR transform raw environmental observations into compact, useful state representations that preserve the information needed to understand situations, predict environmental changes, and support subsequent online learning and decision-making?*
-- **Current status:** **Stage 1 (Experiment P1.1: Raw Pixels vs Existing Sensory Lens) complete — stopped at the Stage 1 research gate.** Pre-registered **H1 is Falsified** on both linear and nonlinear probes: at identical 256-d size, existing Lens single-frame `f_tilde` (`B_f`) loses far more position information (mean position MAE `4.99` px) than simple `4×4` average-pooled raw pixels (`A_16`, `2.02` px), with `ball_x` MAE `8.03` vs `1.95` px. Full tables, 95% CIs, plots, and Stage 2 options in [docs/research/P1_RESULTS.md](docs/research/P1_RESULTS.md).
+- **Current status:** **Stage 2 (Experiment P1.2: Spatial Organization and Pooling) complete — stopped at the Stage 2 research gate.**
+  - **P1.1 (Stage 1, H1): `Falsified`** — for linear/nonlinear ridge readout, Lens `f_tilde` (`B_f`, 256-d) loses far more position info (`ball_x` MAE `8.03` px) than same-size raw `4×4` pixel averages (`A_16`, `1.95` px).
+  - **P1.2 (Stage 2, H2): `Null`** — re-partitioning `B_f` into non-overlapping 256-d bins (`C_4x4_disjoint`) does not beat `B_f`. Two major pre-declared secondary findings: (1) finer `8×8` spatial bins (`C_8x8`, 1024-d) cut linear `ball_x` MAE to `3.70` px and beat raw pixels on linear paddle MAE (`1.58` vs `1.74` px); (2) a non-backprop **cosine k-NN** readout achieves **sub-pixel ball localization on held-out Test** on `C_8x8` (`ball_x` `0.42` px, `ball_y` `0.15` px) and `1.33` px on `B_f` — showing ball position lives in a locally clustered nonlinear geometry ideal for MFEC-style retrieval, whereas GAR-1's linear Rule Book needs linearly accessible coordinates.
+  - Full tables, 95% CIs, plots, and Stage 3 options in [docs/research/P1_RESULTS.md](docs/research/P1_RESULTS.md).
 - **How perception is validated (two complementary pillars):**
   1. **Ground-truth diagnostic probes (offline, closed-form):** linear and random-feature nonlinear ridge probes (`torch.linalg` closed-form solutions — zero backprop) predicting evaluation-only labels (ball/paddle positions, velocity, outcomes, robustness) from representations, split strictly by whole episodes. These answer *what information is preserved or lost*.
   2. **MFEC on Pong (practical non-backprop downstream validator):** Model-Free Episodic Control (`baselines/mfec.py` — nearest-neighbor Gaussian kernel lookup on unit-normalized keys with episode-end Monte Carlo returns) is run on keys built from each representation. MFEC is already proven in this repo to learn Pong without backpropagation on these keys (unlike the full GAR-1 loop), so it is a sensitive downstream test of whether a representation supports episodic value learning — with fair distance-scale (`sigma_k`, `merge_dist`) validation controls so we test representations rather than broken kernel bandwidths. Details in `docs/research/P1_EXPERIMENT_PROTOCOL.md`.
@@ -39,7 +42,7 @@ gar/                         # GAR-1 baseline code (gar/core PRESERVED — Senso
 environments/                # Game environments (Pong, Maze, Mario workers, pixel & permutation wrappers, firewall)
 baselines/                   # Non-backprop baselines (MFEC — used for downstream P1 validation; others preserved)
 perception/                  # Milestone P1 perception code (created at Stage 1 — isolated from gar/core)
-tests/                       # GAR-1/worker/firewall invariant tests + tests/perception/ (Stage 1+)
+tests/                       # GAR-1/worker/firewall invariant tests + test_perception_p1*.py (P1 unit & freeze-gate tests)
 docs/
   architecture.md            # Exact GAR-1 baseline equations & tensor shapes (reference spec of gar/core)
   decisions.md               # Append-only decision log (D-001 … D-023 …)
@@ -56,7 +59,7 @@ scripts/                     # Cross-platform venv setup scripts
 | [docs/research/P1_PERCEPTION_AUDIT.md](docs/research/P1_PERCEPTION_AUDIT.md) | Code-verified audit of preprocessing, Sensory Lens math, spatial pooling, history, information losses, and verified Pong evaluation-only labels |
 | [docs/research/P1_PERCEPTION_ARCHITECTURE.md](docs/research/P1_PERCEPTION_ARCHITECTURE.md) | Proposed isolated `perception/` package, encoder interfaces (Methods A–D), probes, and MFEC key adapter |
 | [docs/research/P1_EXPERIMENT_PROTOCOL.md](docs/research/P1_EXPERIMENT_PROTOCOL.md) | Pre-registered hypotheses H1–H6, physical tolerances, dataset/split rules, statistics, MFEC validation controls, and stop conditions |
-| [docs/research/P1_RESULTS.md](docs/research/P1_RESULTS.md) | P1.1 held-out results (H1 Falsified), CIs, plots, provenance hashes, bug log, limitations, and Stage 2 decision options |
+| [docs/research/P1_RESULTS.md](docs/research/P1_RESULTS.md) | P1.1 (H1 Falsified) and P1.2 (H2 Null; k-NN sub-pixel ball finding) held-out results, CIs, plots, hashes, bug logs, and next-stage options |
 | [docs/architecture.md](docs/architecture.md) | GAR-1 baseline reference spec (`gar/core`) |
 | [docs/decisions.md](docs/decisions.md) | Decision log |
 

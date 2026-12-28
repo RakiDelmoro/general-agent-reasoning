@@ -10,6 +10,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RES_JSON = REPO_ROOT / "docs" / "research" / "tables" / "p1_2_test_results.json"
 OUT_MD = REPO_ROOT / "docs" / "research" / "tables" / "P1_2_TABLES.md"
+RESULTS_MD = REPO_ROOT / "docs" / "research" / "P1_RESULTS.md"
+BEGIN_MARK = "<!-- BEGIN P1_2_TABLES -->"
+END_MARK = "<!-- END P1_2_TABLES -->"
 
 METHOD_ORDER = ["A_16", "A_32", "B_f", "C_2x2", "C_4x4_disjoint", "C_8x8"]
 PROBE_ORDER = ["linear", "rff_512", "rff_128", "knn_cos"]
@@ -122,7 +125,14 @@ def main() -> None:
     lines.append("")
 
     OUT_MD.parent.mkdir(parents=True, exist_ok=True)
-    OUT_MD.write_text("\n".join(lines), encoding="utf-8")
+    text_block = "\n".join(lines)
+    OUT_MD.write_text(text_block, encoding="utf-8")
+    if RESULTS_MD.is_file() and BEGIN_MARK in RESULTS_MD.read_text(encoding="utf-8"):
+        src = RESULTS_MD.read_text(encoding="utf-8")
+        pre, rest = src.split(BEGIN_MARK, 1)
+        _, post = rest.split(END_MARK, 1)
+        RESULTS_MD.write_text(pre + BEGIN_MARK + "\n\n" + text_block + "\n\n" + END_MARK + post, encoding="utf-8")
+        print(f"Embedded P1.2 tables into {RESULTS_MD}")
     print(f"Wrote {OUT_MD}")
     print("H2 verdict:", v["verdict"], "labels:", v["c4_labels_by_probe"])
 
