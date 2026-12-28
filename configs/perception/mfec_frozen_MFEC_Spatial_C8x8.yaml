@@ -1,0 +1,33 @@
+arm: MFEC_Spatial_C8x8
+encoder_kind: C_8x8
+merge_dist: 0.2668777406215668
+sigma_k: 0.1565236896276474
+max_notes: 20000
+k_neighbors: 10
+gamma: 0.95
+eps_random: 0.05
+action_dim: 4
+frame_skip: 4
+selected_from:
+  validation_seeds:
+  - 101
+  - 102
+  val_eval_seeds:
+  - 8000
+  - 8001
+  - 8002
+  val_budget_raw_post_warmup: 50000
+  best_candidate_index: 1
+  best_mean_val_greedy_return_6eps: -20.0
+scale_stats:
+  per_seed_stats:
+  - d_1nn_median: 0.26925891637802124
+    d_10nn_median: 0.5992977619171143
+    seed: 101
+  - d_1nn_median: 0.2644965648651123
+    d_10nn_median: 0.6528917551040649
+    seed: 102
+  d_1nn_mean: 0.2668777406215668
+  d_10nn_mean: 0.6260947585105896
+  stock_merge_dist_over_d1: 0.007494068240168462
+  stock_sigma_k_over_d10: 0.2395803478004407

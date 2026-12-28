@@ -1,0 +1,33 @@
+arm: MFEC_Raw_A16
+encoder_kind: A_16
+merge_dist: 0.00011140108108520508
+sigma_k: 7.560104131698608e-05
+max_notes: 20000
+k_neighbors: 10
+gamma: 0.95
+eps_random: 0.05
+action_dim: 4
+frame_skip: 4
+selected_from:
+  validation_seeds:
+  - 101
+  - 102
+  val_eval_seeds:
+  - 8000
+  - 8001
+  - 8002
+  val_budget_raw_post_warmup: 50000
+  best_candidate_index: 3
+  best_mean_val_greedy_return_6eps: -18.5
+scale_stats:
+  per_seed_stats:
+  - d_1nn_median: 5.614757537841797e-05
+    d_10nn_median: 0.00015354156494140625
+    seed: 101
+  - d_1nn_median: 5.525350570678711e-05
+    d_10nn_median: 0.00014886260032653809
+    seed: 102
+  d_1nn_mean: 5.570054054260254e-05
+  d_10nn_mean: 0.00015120208263397217
+  stock_merge_dist_over_d1: 35.90629427501338
+  stock_sigma_k_over_d10: 992.049827535232

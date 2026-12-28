@@ -1,0 +1,33 @@
+arm: MFEC_Lens_Bk
+encoder_kind: B_k
+merge_dist: 0.26301610469818115
+sigma_k: 0.14702722430229187
+max_notes: 20000
+k_neighbors: 10
+gamma: 0.95
+eps_random: 0.05
+action_dim: 4
+frame_skip: 4
+selected_from:
+  validation_seeds:
+  - 101
+  - 102
+  val_eval_seeds:
+  - 8000
+  - 8001
+  - 8002
+  val_budget_raw_post_warmup: 50000
+  best_candidate_index: 1
+  best_mean_val_greedy_return_6eps: -20.5
+scale_stats:
+  per_seed_stats:
+  - d_1nn_median: 0.2656490206718445
+    d_10nn_median: 0.5739486217498779
+    seed: 101
+  - d_1nn_median: 0.2603831887245178
+    d_10nn_median: 0.602269172668457
+    seed: 102
+  d_1nn_mean: 0.26301610469818115
+  d_10nn_mean: 0.5881088972091675
+  stock_merge_dist_over_d1: 0.007604097103844876
+  stock_sigma_k_over_d10: 0.255054804836001
